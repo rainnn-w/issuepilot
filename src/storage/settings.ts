@@ -131,3 +131,14 @@ export async function deleteRepoPlaybook(
   await saveSettings(updated);
   return updated;
 }
+
+export async function saveLocalePreference(locale: UILocale): Promise<ExtensionSettings> {
+  const settings = await getSettings();
+  const updated: ExtensionSettings = {
+    ...settings,
+    uiLocale: locale,
+    replyLanguage: locale,
+  };
+  await saveSettings(updated);
+  return updated;
+}

@@ -311,6 +311,26 @@
   font-size: 11px;
 }
 
+.ip-lang-toggle {
+  gap: 2px;
+  padding: 3px 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-lang-active {
+  color: var(--ip-fg-accent);
+  font-weight: 700;
+}
+
+.ip-lang-dim {
+  color: var(--ip-fg-muted);
+  font-weight: 400;
+}
+
+.ip-lang-sep {
+  color: var(--ip-border-default);
+}
+
 /* Cards & Sections */
 .ip-card {
   background-color: var(--ip-bg-subtle);

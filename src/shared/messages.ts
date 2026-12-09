@@ -20,6 +20,7 @@ export type ClientPortMessage =
       requestId: string;
       issue: IssueContext;
       forceRefresh?: boolean;
+      outputLocale?: UILocale;
     }
   | {
       type: 'CANCEL_TRIAGE';
@@ -32,6 +33,14 @@ export type ClientPortMessage =
       report: TriageReport;
       intent: ReplyIntent;
       customInstruction?: string;
+      outputLocale?: UILocale;
+    }
+  | {
+      type: 'TRANSLATE_REPORT';
+      requestId: string;
+      issue: IssueContext;
+      report: TriageReport;
+      targetLocale: UILocale;
     };
 
 export type ServerPortMessage =
@@ -77,6 +86,18 @@ export type ServerPortMessage =
       type: 'REPLY_REWRITE_ERROR';
       requestId: string;
       message: string;
+    }
+  | {
+      type: 'REPORT_TRANSLATE_COMPLETE';
+      requestId: string;
+      report: TriageReport;
+      locale: UILocale;
+    }
+  | {
+      type: 'REPORT_TRANSLATE_ERROR';
+      requestId: string;
+      locale: UILocale;
+      message: string;
     };
 
 export type RuntimeRequest =
@@ -108,11 +129,13 @@ export type RuntimeRequest =
       repo: string;
       issueNumber: number;
     }
-  | { type: 'OPEN_OPTIONS' };
+  | { type: 'OPEN_OPTIONS' }
+  | { type: 'SET_LOCALE'; locale: UILocale };
 
 export type RuntimeResponse =
   | { ok: true; settings: ExtensionSettings }
   | { ok: true; uiLocale: UILocale; playbooks: Record<string, RepoPlaybook> }
+  | { ok: true; uiLocale: UILocale }
   | { ok: true; playbooks: Record<string, RepoPlaybook> }
   | { ok: true; cacheCount: number; cachedEntry?: CachedTriageEntry | null; isStale?: boolean }
   | { ok: true; applyResult: ApplyLabelsResult }

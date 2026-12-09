@@ -9,12 +9,12 @@ function truncateText(text: string, maxChars: number): string {
 function getLanguageInstruction(replyLanguage: ReplyLanguage): string {
   switch (replyLanguage) {
     case 'zh-CN':
-      return 'Write all prose fields (verdict.summary, verdict.recommendedAction, threadSummary, completeness, reasons, and replyDraft) in Simplified Chinese (zh-CN).';
+      return 'STRICT LANGUAGE RULE: Write EVERY human-readable prose field (verdict.summary, verdict.recommendedAction, threadSummary.progress/consensus/blockers, completeness.provided/missing, similarIssues[].reason, codePointers[].hypothesis, suggestedLabels[].reason, and replyDraft) 100% in Simplified Chinese (简体中文). Do NOT mix English sentences. Only keep code symbols, file paths, error literals, and exact repository label names as-is.';
     case 'en-US':
-      return 'Write all prose fields (verdict.summary, verdict.recommendedAction, threadSummary, completeness, reasons, and replyDraft) in English (en-US).';
+      return 'STRICT LANGUAGE RULE: Write EVERY human-readable prose field (verdict.summary, verdict.recommendedAction, threadSummary.progress/consensus/blockers, completeness.provided/missing, similarIssues[].reason, codePointers[].hypothesis, suggestedLabels[].reason, and replyDraft) 100% in English (en-US). Do NOT mix Chinese sentences. Only keep code symbols, file paths, and exact repository label names as-is.';
     case 'auto':
     default:
-      return 'Match the primary language of the issue title and body (e.g. Simplified Chinese if the issue is in Chinese, English if in English) for all prose fields and replyDraft.';
+      return 'Match the primary language of the issue title and body consistently across ALL prose fields (verdict.summary, verdict.recommendedAction, threadSummary, completeness, similarIssues[].reason, codePointers[].hypothesis, suggestedLabels[].reason, and replyDraft) without mixing languages.';
   }
 }
 
@@ -104,7 +104,10 @@ ${commentsSection}
 First, decide if you need to call any tools to check for duplicates/related PRs or inspect repository code. When you have enough evidence, provide the final structured triage JSON.`;
 }
 
-export function buildFinalSynthesisPrompt(issue: IssueContext): string {
+export function buildFinalSynthesisPrompt(
+  issue: IssueContext,
+  replyLanguage: ReplyLanguage = 'auto',
+): string {
   const allowedLabelNames = issue.repoLabels.map((l) => l.name);
   const existingSet = issue.existingLabels;
 
@@ -158,6 +161,7 @@ Output ONLY a single valid JSON object (no markdown fences or extra commentary o
 }
 
 Rules:
+- ${getLanguageInstruction(replyLanguage)}
 - Set "threadSummary" to null if there are fewer than 3 comments and no complex thread discussion.
 - For "suggestedLabels", ONLY use exact names from: ${JSON.stringify(allowedLabelNames)}, and NEVER include labels already applied: ${JSON.stringify(existingSet)}.
 - Only include "similarIssues" and "codePointers" that you actually observed in the issue or tool outputs.`;

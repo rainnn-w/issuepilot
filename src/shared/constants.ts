@@ -51,6 +51,8 @@ export const PROVIDER_PRESETS: Record<
   },
 };
 
+const DEFAULT_LOCALE = detectDefaultLocale();
+
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   provider: {
     kind: 'openai_compatible',
@@ -59,7 +61,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     model: 'gpt-4.1-mini',
   },
   githubPat: '',
-  replyLanguage: 'auto',
-  uiLocale: detectDefaultLocale(),
+  replyLanguage: DEFAULT_LOCALE,
+  uiLocale: DEFAULT_LOCALE,
   playbooks: {},
 };

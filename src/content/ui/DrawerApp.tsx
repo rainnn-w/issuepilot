@@ -75,10 +75,13 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
 
   const [isRewriting, setIsRewriting] = useState(false);
   const [rewriteError, setRewriteError] = useState<string | null>(null);
+  const [isTranslating, setIsTranslating] = useState(false);
 
   const portRef = useRef<chrome.runtime.Port | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
   const rewriteRequestIdRef = useRef<string | null>(null);
+  const translateRequestIdRef = useRef<string | null>(null);
+  const reportByLocaleRef = useRef<Partial<Record<UILocale, TriageReport>>>({});
   const localeRef = useRef<UILocale>(locale);
   const onLocaleChangeRef = useRef(onLocaleChange);
 
@@ -132,6 +135,7 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
 
       switch (msg.type) {
         case 'TRIAGE_CACHE_HIT': {
+          reportByLocaleRef.current = {};
           setReport(msg.entry.report);
           setTraceSteps(msg.entry.report.trace ?? []);
           setIsCached(true);
@@ -170,6 +174,7 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         }
         case 'TRIAGE_COMPLETE': {
           if (activeRequestIdRef.current && msg.requestId !== activeRequestIdRef.current) return;
+          reportByLocaleRef.current = { [localeRef.current]: msg.report };
           setReport(msg.report);
           setTraceSteps(msg.report.trace ?? []);
           setIsRunning(false);
@@ -211,6 +216,21 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
           setRewriteError(msg.message);
           break;
         }
+        case 'REPORT_TRANSLATE_COMPLETE': {
+          if (translateRequestIdRef.current && msg.requestId !== translateRequestIdRef.current) return;
+          setIsTranslating(false);
+          reportByLocaleRef.current[msg.locale] = msg.report;
+          setReport(msg.report);
+          setErrorCode(null);
+          setErrorMessage(null);
+          break;
+        }
+        case 'REPORT_TRANSLATE_ERROR': {
+          if (translateRequestIdRef.current && msg.requestId !== translateRequestIdRef.current) return;
+          setIsTranslating(false);
+          setErrorMessage(msg.message);
+          break;
+        }
       }
     });
 
@@ -247,6 +267,7 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         requestId,
         issue,
         forceRefresh,
+        outputLocale: localeRef.current,
       };
       port.postMessage(message);
     },
@@ -288,6 +309,7 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         report,
         intent,
         customInstruction,
+        outputLocale: localeRef.current,
       };
       port.postMessage(message);
     },
@@ -309,7 +331,7 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         if (cancelled) return;
 
         let currentPlaybook: RepoPlaybook | undefined;
-        if (configRes && configRes.ok && 'uiLocale' in configRes) {
+        if (configRes && configRes.ok && 'uiLocale' in configRes && 'playbooks' in configRes) {
           setLocale(configRes.uiLocale);
           onLocaleChangeRef.current?.(configRes.uiLocale);
           currentPlaybook = configRes.playbooks[repoFullName];
@@ -352,6 +374,48 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
     };
   }, [issueKey, issue.updatedAt, issue.totalCommentCount, repoFullName]);
 
+  const handleToggleLocale = useCallback(() => {
+    if (isRunning || isTranslating) return;
+    const prevLocale = localeRef.current;
+    const nextLocale: UILocale = prevLocale === 'zh-CN' ? 'en-US' : 'zh-CN';
+
+    localeRef.current = nextLocale;
+    setLocale(nextLocale);
+    onLocaleChangeRef.current?.(nextLocale);
+
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      void chrome.runtime.sendMessage({ type: 'SET_LOCALE', locale: nextLocale }).catch(() => {
+        // Ignore persistence errors when background is unavailable
+      });
+    }
+
+    if (!report) {
+      return;
+    }
+
+    const existingTranslation = reportByLocaleRef.current[nextLocale];
+    if (existingTranslation) {
+      setReport(existingTranslation);
+      return;
+    }
+
+    const port = ensurePort();
+    if (!port) return;
+    const requestId = makeRequestId();
+    translateRequestIdRef.current = requestId;
+    setIsTranslating(true);
+    setErrorCode(null);
+    setErrorMessage(null);
+    const message: ClientPortMessage = {
+      type: 'TRANSLATE_REPORT',
+      requestId,
+      issue,
+      report,
+      targetLocale: nextLocale,
+    };
+    port.postMessage(message);
+  }, [ensurePort, isRunning, isTranslating, issue, report]);
+
   const handleOpenOptions = () => {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       // Content scripts cannot call chrome.runtime.openOptionsPage() directly and
@@ -384,6 +448,19 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         <div className="ip-header-actions">
           <button
             type="button"
+            className="ip-btn ip-btn--sm ip-lang-toggle"
+            onClick={handleToggleLocale}
+            disabled={isRunning || isTranslating}
+            title={t(locale, 'drawer.switchLanguage')}
+            aria-label={t(locale, 'drawer.switchLanguage')}
+            data-testid="locale-toggle"
+          >
+            <span className={locale === 'zh-CN' ? 'ip-lang-active' : 'ip-lang-dim'}>中</span>
+            <span className="ip-lang-sep">/</span>
+            <span className={locale === 'en-US' ? 'ip-lang-active' : 'ip-lang-dim'}>EN</span>
+          </button>
+          <button
+            type="button"
             className="ip-btn ip-btn--sm"
             onClick={() => setShowPlaybookModal(true)}
           >
@@ -412,15 +489,17 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         <span className="ip-status-text">
           {isRunning
             ? statusMessage
-            : isCached && report
-              ? `${t(locale, 'drawer.cacheBadge')} · ${t(locale, 'drawer.tokens', {
-                  count: report.tokenUsage.totalTokens,
-                })}`
-              : report
-                ? `${report.model} · ${t(locale, 'drawer.tokens', {
+            : isTranslating
+              ? t(locale, 'status.translating')
+              : isCached && report
+                ? `${t(locale, 'drawer.cacheBadge')} · ${t(locale, 'drawer.tokens', {
                     count: report.tokenUsage.totalTokens,
                   })}`
-                : t(locale, 'status.idle')}
+                : report
+                  ? `${report.model} · ${t(locale, 'drawer.tokens', {
+                      count: report.tokenUsage.totalTokens,
+                    })}`
+                  : t(locale, 'status.idle')}
         </span>
 
         {isRunning ? (

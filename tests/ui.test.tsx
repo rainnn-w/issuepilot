@@ -334,6 +334,81 @@ describe('DrawerApp', () => {
 
     expect(sendSpy).toHaveBeenCalledWith({ type: 'OPEN_OPTIONS' });
   });
+
+  it('switches UI and translates loaded report when clicking top-right ZH/EN toggle', async () => {
+    const portListeners: Array<(msg: unknown) => void> = [];
+    const mockPort = {
+      postMessage: vi.fn(),
+      disconnect: vi.fn(),
+      onMessage: {
+        addListener: vi.fn((fn: (msg: unknown) => void) => portListeners.push(fn)),
+        removeListener: vi.fn(),
+      },
+      onDisconnect: {
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      },
+    };
+
+    vi.mocked(chrome.runtime.connect).mockReturnValue(mockPort as unknown as chrome.runtime.Port);
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        return { ok: true, uiLocale: 'en-US', playbooks: {} };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return {
+          ok: true,
+          cacheCount: 1,
+          cachedEntry: {
+            issueKey: 'acme/widget#42',
+            issueUpdatedAt: mockIssue.updatedAt,
+            commentCount: 0,
+            playbookHash: 'h',
+            report: mockReport,
+            lastAccessedAt: Date.now(),
+          },
+          isStale: false,
+        };
+      }
+      if (req.type === 'SET_LOCALE') {
+        return { ok: true, uiLocale: 'zh-CN' };
+      }
+      return { ok: true };
+    });
+
+    render(<DrawerApp issue={mockIssue} initialOpen={true} />);
+
+    // Initially rendered in English
+    expect(await screen.findByText('Likely event handler regression.')).toBeTruthy();
+
+    // Click top-right ZH/EN toggle
+    const toggleBtn = screen.getByTestId('locale-toggle');
+    fireEvent.click(toggleBtn);
+
+    expect(sendSpy).toHaveBeenCalledWith({ type: 'SET_LOCALE', locale: 'zh-CN' });
+    expect(mockPort.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'TRANSLATE_REPORT', targetLocale: 'zh-CN' }),
+    );
+
+    const translateMsg = mockPort.postMessage.mock.calls[0][0] as { requestId: string };
+    act(() => {
+      for (const listener of portListeners) {
+        listener({
+          type: 'REPORT_TRANSLATE_COMPLETE',
+          requestId: translateMsg.requestId,
+          locale: 'zh-CN',
+          report: {
+            ...mockReport,
+            verdict: { ...mockReport.verdict, summary: '可能是事件处理器回归问题。' },
+          },
+        });
+      }
+    });
+
+    expect(await screen.findByText('可能是事件处理器回归问题。')).toBeTruthy();
+    expect(screen.getByText('缺陷')).toBeTruthy();
+  });
 });
 
 describe('PopupApp', () => {

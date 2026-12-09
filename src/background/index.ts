@@ -1,4 +1,4 @@
-import { rewriteReply, runTriageAgent } from '../agent';
+import { rewriteReply, runTriageAgent, translateTriageReport } from '../agent';
 import {
   applyIssueLabels,
   fetchIssueSupplement,
@@ -23,6 +23,7 @@ import {
   getCacheCount,
   getCachedReport,
   getSettings,
+  saveLocalePreference,
   saveRepoPlaybook,
   saveSettings,
   setCachedReport,
@@ -154,6 +155,7 @@ async function handleStartTriage(
       throw Object.assign(new Error('Triage aborted'), { name: 'AbortError' });
     }
 
+    const effectiveLanguage = msg.outputLocale ?? settings.replyLanguage;
     const provider = createLLMProvider(settings.provider);
     const report = await runTriageAgent({
       issue: enrichedIssue,
@@ -162,7 +164,7 @@ async function handleStartTriage(
       githubClient,
       hasPat,
       playbook,
-      replyLanguage: settings.replyLanguage,
+      replyLanguage: effectiveLanguage,
       signal: controller.signal,
       onStatus: (status) => {
         safePost(port, {
@@ -253,7 +255,7 @@ async function handleRewriteReply(
       intent,
       customInstruction,
       playbook,
-      replyLanguage: settings.replyLanguage,
+      replyLanguage: msg.outputLocale ?? settings.replyLanguage,
       provider,
       signal: controller.signal,
     });
@@ -269,6 +271,72 @@ async function handleRewriteReply(
     safePost(port, {
       type: 'REPLY_REWRITE_ERROR',
       requestId,
+      message,
+    });
+  } finally {
+    activeRequests.delete(requestId);
+  }
+}
+
+async function handleTranslateReport(
+  port: chrome.runtime.Port,
+  msg: Extract<ClientPortMessage, { type: 'TRANSLATE_REPORT' }>,
+  activeRequests: Map<string, AbortController>,
+): Promise<void> {
+  const { requestId, issue, report, targetLocale } = msg;
+  const controller = new AbortController();
+  activeRequests.set(requestId, controller);
+
+  try {
+    const settings = await getSettings();
+    if (controller.signal.aborted) return;
+
+    const hasApiKey = Boolean(settings.provider.apiKey.trim());
+    if (!hasApiKey && !isLocalEndpoint(settings.provider.baseUrl)) {
+      safePost(port, {
+        type: 'REPORT_TRANSLATE_ERROR',
+        requestId,
+        locale: targetLocale,
+        message: 'No LLM API key configured.',
+      });
+      return;
+    }
+
+    const provider = createLLMProvider(settings.provider);
+    const translated = await translateTriageReport({
+      report,
+      targetLocale,
+      provider,
+      signal: controller.signal,
+    });
+
+    if (controller.signal.aborted) return;
+
+    const issueKey = makeIssueKey(issue.owner, issue.repo, issue.issueNumber);
+    const existingCache = await getCachedReport(issueKey);
+    if (existingCache) {
+      await setCachedReport({
+        ...existingCache,
+        report: translated,
+        lastAccessedAt: Date.now(),
+      });
+    }
+
+    safePost(port, {
+      type: 'REPORT_TRANSLATE_COMPLETE',
+      requestId,
+      report: translated,
+      locale: targetLocale,
+    });
+  } catch (err) {
+    if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      return;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    safePost(port, {
+      type: 'REPORT_TRANSLATE_ERROR',
+      requestId,
+      locale: targetLocale,
       message,
     });
   } finally {
@@ -385,6 +453,13 @@ async function handleRuntimeMessage(
       await chrome.runtime.openOptionsPage();
       return { ok: true, message: 'Options page opened.' };
     }
+    case 'SET_LOCALE': {
+      if (req.locale !== 'zh-CN' && req.locale !== 'en-US') {
+        return { ok: false, error: 'Unsupported locale.' };
+      }
+      const updated = await saveLocalePreference(req.locale);
+      return { ok: true, uiLocale: updated.uiLocale };
+    }
   }
 }
 
@@ -406,6 +481,8 @@ chrome.runtime.onConnect.addListener((port) => {
       }
     } else if (msg.type === 'REWRITE_REPLY') {
       void handleRewriteReply(port, msg, activeRequests);
+    } else if (msg.type === 'TRANSLATE_REPORT') {
+      void handleTranslateReport(port, msg, activeRequests);
     }
   });
 

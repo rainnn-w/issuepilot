@@ -273,7 +273,7 @@ export async function runTriageAgent(params: RunTriageAgentParams): Promise<Tria
     const synthStart = Date.now();
     messages.push({
       role: 'user',
-      content: buildFinalSynthesisPrompt(issue),
+      content: buildFinalSynthesisPrompt(issue, replyLanguage),
     });
 
     try {

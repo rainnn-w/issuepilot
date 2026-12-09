@@ -4,6 +4,7 @@ export {
   getRepoPlaybook,
   saveRepoPlaybook,
   deleteRepoPlaybook,
+  saveLocalePreference,
 } from './settings';
 
 export {

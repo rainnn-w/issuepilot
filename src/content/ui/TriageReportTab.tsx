@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { t } from '../../shared/i18n';
+import { t, type I18nKey } from '../../shared/i18n';
 import type { RuntimeResponse } from '../../shared/messages';
 import type { ApplyLabelsResult, TriageReport, UILocale } from '../../shared/types';
 import { focusNativeLabelsPicker } from '../github-dom';
@@ -132,12 +132,15 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
         <div className="ip-card-title">
           <span>{t(locale, 'report.verdict')}</span>
           <div className="ip-badges-row">
-            <span className="ip-badge ip-badge--done">{report.verdict.category}</span>
+            <span className="ip-badge ip-badge--done">
+              {t(locale, `report.category.${report.verdict.category}` as I18nKey)}
+            </span>
             <span className={getPriorityBadgeClass(report.verdict.priority)}>
               {report.verdict.priority}
             </span>
             <span className="ip-badge ip-badge--neutral">
-              {t(locale, 'report.confidence')}: {report.verdict.confidence}
+              {t(locale, 'report.confidence')}:{' '}
+              {t(locale, `report.confidence.${report.verdict.confidence}` as I18nKey)}
             </span>
           </div>
         </div>
@@ -153,7 +156,8 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
           <div className="ip-card-title">
             <span>{t(locale, 'report.threadSummary')}</span>
             <span className="ip-badge ip-badge--accent">
-              {t(locale, 'report.waitingOn')}: {report.threadSummary.waitingOn}
+              {t(locale, 'report.waitingOn')}:{' '}
+              {t(locale, `report.waitingOn.${report.threadSummary.waitingOn}` as I18nKey)}
             </span>
           </div>
           <div>
@@ -223,7 +227,8 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
                     item.state === 'open' ? 'ip-badge--success' : 'ip-badge--done'
                   }`}
                 >
-                  {item.isPullRequest ? 'PR' : 'Issue'} · {item.state}
+                  {item.isPullRequest ? 'PR' : 'Issue'} ·{' '}
+                  {t(locale, `report.state.${item.state}` as I18nKey)}
                 </span>
               </div>
               <div className="ip-muted">{item.reason}</div>

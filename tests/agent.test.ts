@@ -18,7 +18,7 @@ vi.mock('../src/github', () => ({
   executeGitHubTool: (...args: unknown[]) => mockExecuteGitHubTool(...args),
 }));
 
-import { rewriteReply, runTriageAgent } from '../src/agent';
+import { rewriteReply, runTriageAgent, translateTriageReport } from '../src/agent';
 import { GitHubClient } from '../src/github';
 
 function makeIssue(): IssueContext {
@@ -347,5 +347,83 @@ describe('rewriteReply', () => {
     });
 
     expect(draft).toBe('Thanks! Could you share your Node.js version?');
+  });
+});
+
+describe('translateTriageReport', () => {
+  it('translates prose fields to zh-CN while preserving URLs, label names, and metadata', async () => {
+    const provider: LLMProvider = {
+      async chat(params: LLMChatParams): Promise<LLMResponse> {
+        expect(params.tools).toBeUndefined();
+        return {
+          content: JSON.stringify({
+            summary: '大文件上传触发内存溢出崩溃。',
+            recommendedAction: '要求补充文件大小与浏览器版本并关联 #7。',
+            threadSummary: null,
+            provided: ['崩溃现象'],
+            missing: ['文件大小'],
+            similarReasons: ['与大文件上传崩溃重复'],
+            codeHypotheses: ['上传缓冲区未分片导致 OOM'],
+            labelReasons: ['属于崩溃类缺陷'],
+            replyDraft: '感谢反馈，请补充上传文件大小。',
+          }),
+          toolCalls: [],
+          usage: { promptTokens: 50, completionTokens: 40, totalTokens: 90 },
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const translated = await translateTriageReport({
+      targetLocale: 'zh-CN',
+      provider,
+      report: {
+        verdict: {
+          category: 'bug',
+          priority: 'P1',
+          confidence: 'high',
+          recommendedAction: 'Ask for file size and link #7.',
+          summary: 'Large file upload triggers OOM crash.',
+        },
+        threadSummary: null,
+        completeness: { provided: ['Crash symptom'], missing: ['File size'] },
+        similarIssues: [
+          {
+            number: 7,
+            title: 'Crash uploading large files',
+            state: 'open',
+            isPullRequest: false,
+            url: 'https://github.com/acme/widget/issues/7',
+            reason: 'Duplicate large upload crash',
+          },
+        ],
+        codePointers: [
+          {
+            path: 'src/upload.js',
+            lineRange: 'L10-L25',
+            url: 'https://github.com/acme/widget/blob/main/src/upload.js#L10-L25',
+            hypothesis: 'Upload buffer lacks chunking',
+          },
+        ],
+        suggestedLabels: [{ name: 'bug', color: 'd73a4a', reason: 'Crash defect' }],
+        replyDraft: 'Thanks! Please share file size.',
+        replyIntent: 'ask_repro',
+        trace: [],
+        tokenUsage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
+        generatedAt: '2026-01-01T00:00:00Z',
+        model: 'gpt-4.1-mini',
+      },
+    });
+
+    expect(translated.verdict.summary).toBe('大文件上传触发内存溢出崩溃。');
+    expect(translated.completeness.missing).toEqual(['文件大小']);
+    expect(translated.similarIssues[0].url).toBe('https://github.com/acme/widget/issues/7');
+    expect(translated.similarIssues[0].reason).toBe('与大文件上传崩溃重复');
+    expect(translated.codePointers[0].path).toBe('src/upload.js');
+    expect(translated.codePointers[0].hypothesis).toBe('上传缓冲区未分片导致 OOM');
+    expect(translated.suggestedLabels[0].name).toBe('bug');
+    expect(translated.suggestedLabels[0].reason).toBe('属于崩溃类缺陷');
+    expect(translated.replyDraft).toBe('感谢反馈，请补充上传文件大小。');
+    expect(translated.tokenUsage.totalTokens).toBe(110);
   });
 });

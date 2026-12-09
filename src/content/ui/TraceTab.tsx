@@ -1,5 +1,5 @@
 import React from 'react';
-import { t } from '../../shared/i18n';
+import { t, type I18nKey } from '../../shared/i18n';
 import type { AgentTraceStep, TokenUsage, UILocale } from '../../shared/types';
 
 export interface TraceTabProps {
@@ -35,7 +35,9 @@ export const TraceTab: React.FC<TraceTabProps> = ({ locale, trace, tokenUsage })
               {t(locale, 'trace.round', { round: step.round })} · {step.toolName}
             </span>
             <div className="ip-row">
-              <span className={getStatusBadgeClass(step.status)}>{step.status}</span>
+              <span className={getStatusBadgeClass(step.status)}>
+                {t(locale, `trace.status.${step.status}` as I18nKey)}
+              </span>
               <span className="ip-muted">{step.durationMs}ms</span>
             </div>
           </div>
