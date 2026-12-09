@@ -353,12 +353,17 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
   }, [issueKey, issue.updatedAt, issue.totalCommentCount, repoFullName]);
 
   const handleOpenOptions = () => {
-    if (typeof chrome !== 'undefined' && chrome.runtime?.openOptionsPage) {
-      chrome.runtime.openOptionsPage();
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      // Content scripts cannot call chrome.runtime.openOptionsPage() directly and
+      // window.open(chrome.runtime.getURL('options.html')) is blocked with ERR_BLOCKED_BY_CLIENT.
+      // Delegate opening the options page to the background Service Worker instead.
+      void chrome.runtime.sendMessage({ type: 'OPEN_OPTIONS' }).catch(() => {
+        // Ignore if background service worker is temporarily unavailable
+      });
       return;
     }
-    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
-      window.open(chrome.runtime.getURL('options.html'), '_blank', 'noopener,noreferrer');
+    if (typeof chrome !== 'undefined' && chrome.runtime?.openOptionsPage) {
+      chrome.runtime.openOptionsPage();
     }
   };
 

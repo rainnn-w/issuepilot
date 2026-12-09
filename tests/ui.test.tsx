@@ -312,6 +312,26 @@ describe('DrawerApp', () => {
     await screen.findAllByRole('button', { name: '开始分析' });
     expect(configCallCount).toBe(1);
   });
+
+  it('sends OPEN_OPTIONS message to background when clicking Settings in drawer', async () => {
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        return { ok: true, uiLocale: 'en-US', playbooks: {} };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0, cachedEntry: null, isStale: false };
+      }
+      return { ok: true, message: 'Options page opened.' };
+    });
+
+    render(<DrawerApp issue={mockIssue} initialOpen={true} />);
+
+    const settingsBtn = await screen.findByRole('button', { name: 'Settings' });
+    fireEvent.click(settingsBtn);
+
+    expect(sendSpy).toHaveBeenCalledWith({ type: 'OPEN_OPTIONS' });
+  });
 });
 
 describe('PopupApp', () => {

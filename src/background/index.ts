@@ -381,6 +381,10 @@ async function handleRuntimeMessage(
       );
       return { ok: true, supplement };
     }
+    case 'OPEN_OPTIONS': {
+      await chrome.runtime.openOptionsPage();
+      return { ok: true, message: 'Options page opened.' };
+    }
   }
 }
 

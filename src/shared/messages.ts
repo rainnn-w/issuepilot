@@ -107,7 +107,8 @@ export type RuntimeRequest =
       owner: string;
       repo: string;
       issueNumber: number;
-    };
+    }
+  | { type: 'OPEN_OPTIONS' };
 
 export type RuntimeResponse =
   | { ok: true; settings: ExtensionSettings }
