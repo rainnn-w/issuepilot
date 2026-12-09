@@ -150,6 +150,39 @@
   pointer-events: auto;
 }
 
+.ip-drawer--resizing {
+  transition: none;
+  user-select: none;
+}
+
+.ip-resize-handle {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+  z-index: 20;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.ip-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background-color: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.ip-resize-handle:hover::after,
+.ip-drawer--resizing .ip-resize-handle::after {
+  background-color: var(--ip-accent-emphasis);
+}
+
 /* Header */
 .ip-header {
   display: flex;

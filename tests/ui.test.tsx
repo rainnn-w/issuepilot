@@ -439,6 +439,38 @@ describe('DrawerApp', () => {
     expect(await screen.findByText('可能是事件处理器回归问题。')).toBeTruthy();
     expect(screen.getByText('缺陷')).toBeTruthy();
   });
+
+  it('supports drag-to-resize and double-click width reset on the drawer', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        return { ok: true, uiLocale: 'zh-CN', playbooks: {} };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0, cachedEntry: null, isStale: false };
+      }
+      return { ok: true };
+    });
+
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
+
+    render(<DrawerApp issue={mockIssue} initialOpen={true} />);
+
+    const drawer = await screen.findByTestId('issuepilot-drawer');
+    const handle = screen.getByTestId('drawer-resize-handle');
+
+    fireEvent.mouseDown(handle, { clientX: 980 });
+    fireEvent.mouseMove(window, { clientX: 800 });
+    fireEvent.mouseUp(window);
+
+    expect(drawer.style.width).toBe('600px');
+
+    fireEvent.doubleClick(handle);
+    expect(drawer.style.width).toBe('420px');
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+  });
 });
 
 describe('PopupApp', () => {

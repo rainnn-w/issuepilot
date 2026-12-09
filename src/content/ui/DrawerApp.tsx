@@ -20,6 +20,7 @@ import { PlaybookModal } from './PlaybookModal';
 import { ReplyStudioTab } from './ReplyStudioTab';
 import { TraceTab } from './TraceTab';
 import { TriageReportTab } from './TriageReportTab';
+import { useDrawerResize } from './useDrawerResize';
 
 export type DrawerTab = 'report' | 'reply' | 'trace';
 
@@ -76,6 +77,8 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
   const [isRewriting, setIsRewriting] = useState(false);
   const [rewriteError, setRewriteError] = useState<string | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
+  const { width: drawerWidth, isResizing, handleResizeMouseDown, handleResizeDoubleClick } =
+    useDrawerResize();
 
   const portRef = useRef<chrome.runtime.Port | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
@@ -433,10 +436,21 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
 
   return (
     <aside
-      className={`ip-drawer${isOpen ? ' ip-drawer--open' : ''}`}
+      className={`ip-drawer${isOpen ? ' ip-drawer--open' : ''}${isResizing ? ' ip-drawer--resizing' : ''}`}
+      style={{ width: `${drawerWidth}px` }}
       aria-label={t(locale, 'app.name')}
       data-testid="issuepilot-drawer"
     >
+      <div
+        className="ip-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize drawer"
+        title={locale === 'zh-CN' ? '拖拽调整宽度（双击恢复默认）' : 'Drag to resize (double-click to reset)'}
+        data-testid="drawer-resize-handle"
+        onMouseDown={handleResizeMouseDown}
+        onDoubleClick={handleResizeDoubleClick}
+      />
       {/* Header */}
       <header className="ip-header">
         <div className="ip-header-title">

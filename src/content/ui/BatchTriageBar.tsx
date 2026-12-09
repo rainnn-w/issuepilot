@@ -13,6 +13,7 @@ import {
   type ExtractedIssueListRow,
 } from '../github-dom';
 import { isSafeGitHubUrl } from './TriageReportTab';
+import { useDrawerResize } from './useDrawerResize';
 
 export interface BatchTriageBarProps {
   owner: string;
@@ -52,6 +53,8 @@ export const BatchTriageBar: React.FC<BatchTriageBarProps> = ({
   const [results, setResults] = useState<BatchTriageItemResult[]>([]);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { width: drawerWidth, isResizing, handleResizeMouseDown, handleResizeDoubleClick } =
+    useDrawerResize();
 
   const rescanRows = useCallback(() => {
     const nextRows = extractIssueListItemsFromDom(document, owner, repo);
@@ -222,10 +225,21 @@ export const BatchTriageBar: React.FC<BatchTriageBarProps> = ({
       </button>
 
       <aside
-        className={`ip-drawer${open ? ' ip-drawer--open' : ''}`}
+        className={`ip-drawer${open ? ' ip-drawer--open' : ''}${isResizing ? ' ip-drawer--resizing' : ''}`}
+        style={{ width: `${drawerWidth}px` }}
         aria-label={t(locale, 'batch.title')}
         data-testid="batch-triage-drawer"
       >
+        <div
+          className="ip-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize drawer"
+          title={locale === 'zh-CN' ? '拖拽调整宽度（双击恢复默认）' : 'Drag to resize (double-click to reset)'}
+          data-testid="drawer-resize-handle"
+          onMouseDown={handleResizeMouseDown}
+          onDoubleClick={handleResizeDoubleClick}
+        />
         <header className="ip-header">
           <div className="ip-header-title">
             <span className="ip-brand">{t(locale, 'batch.title')}</span>
