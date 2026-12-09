@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { t, type I18nKey } from '../../shared/i18n';
 import type { ReplyIntent, UILocale } from '../../shared/types';
 import { hasCommentBoxDraft, insertReplyIntoCommentBox } from '../github-dom';
@@ -35,10 +35,20 @@ export const ReplyStudioTab: React.FC<ReplyStudioTabProps> = ({
   const [copied, setCopied] = useState(false);
   const [inserted, setInserted] = useState(false);
   const [insertError, setInsertError] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setDraft(replyDraft);
   }, [replyDraft]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(Math.max(el.scrollHeight + 4, 280), 600)}px`;
+    }
+  }, [draft]);
 
   useEffect(() => {
     setActiveIntent(replyIntent);
@@ -112,8 +122,9 @@ export const ReplyStudioTab: React.FC<ReplyStudioTabProps> = ({
           {t(locale, 'reply.draftLabel')}
         </label>
         <textarea
+          ref={textareaRef}
           id="ip-reply-draft"
-          className="ip-textarea"
+          className="ip-textarea ip-textarea--reply"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />

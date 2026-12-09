@@ -575,6 +575,11 @@
   resize: vertical;
 }
 
+.ip-textarea--reply {
+  min-height: clamp(280px, 46vh, 520px);
+  line-height: 1.6;
+}
+
 .ip-input {
   width: 100%;
   padding: 6px 10px;
