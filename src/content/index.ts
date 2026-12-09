@@ -93,6 +93,7 @@ export function mountIssuePilot(): () => void {
   let drawerHostRef: HTMLElement | null = null;
   let triggerHostRef: HTMLElement | null = null;
   let themeObserver: MutationObserver | null = null;
+  let triggerObserver: MutationObserver | null = null;
   let mediaQuery: MediaQueryList | null = null;
   let handleMediaChange: (() => void) | null = null;
   let retryTimer: number | null = null;
@@ -104,6 +105,8 @@ export function mountIssuePilot(): () => void {
     }
     themeObserver?.disconnect();
     themeObserver = null;
+    triggerObserver?.disconnect();
+    triggerObserver = null;
     if (mediaQuery && handleMediaChange) {
       mediaQuery.removeEventListener?.('change', handleMediaChange);
     }
@@ -175,12 +178,47 @@ export function mountIssuePilot(): () => void {
         mediaQuery.addEventListener?.('change', handleMediaChange);
       }
 
+      const renderContent = (portalTarget: HTMLElement | null) => {
+        activeRoot?.render(
+          React.createElement(ContentRoot, { issue, triggerPortalTarget: portalTarget }),
+        );
+      };
+
+      const syncTriggerAttachment = () => {
+        const currentHeaderActions = findHeaderActionsContainer(document);
+        if (triggerHost && !triggerHost.isConnected) {
+          if (currentHeaderActions) {
+            currentHeaderActions.prepend(triggerHost);
+          } else {
+            triggerHost = null;
+            triggerHostRef = null;
+            triggerMount = null;
+            renderContent(null);
+          }
+        } else if (!triggerHost && currentHeaderActions) {
+          triggerHost = document.createElement('span');
+          triggerHost.id = TRIGGER_HOST_ID;
+          triggerHost.style.display = 'inline-flex';
+          triggerHost.style.alignItems = 'center';
+          currentHeaderActions.prepend(triggerHost);
+          triggerHostRef = triggerHost;
+          triggerMount = createShadowContainer(triggerHost, detectGitHubTheme(document));
+          renderContent(triggerMount);
+        }
+      };
+
       activeRouteKey = `issue:${parsedIssue.owner}/${parsedIssue.repo}#${parsedIssue.issueNumber}`;
       activeIssueTitle = issue.title;
       activeRoot = createRoot(drawerMount);
-      activeRoot.render(
-        React.createElement(ContentRoot, { issue, triggerPortalTarget: triggerMount }),
-      );
+      renderContent(triggerMount);
+
+      // Self-heal if GitHub React hydration re-renders PH_Actions and detaches our trigger host
+      if (typeof MutationObserver !== 'undefined' && document.body) {
+        triggerObserver = new MutationObserver(() => {
+          syncTriggerAttachment();
+        });
+        triggerObserver.observe(document.body, { childList: true, subtree: true });
+      }
       return;
     }
 

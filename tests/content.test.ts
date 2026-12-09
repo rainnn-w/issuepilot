@@ -400,7 +400,7 @@ describe('mountIssuePilot', () => {
     });
   });
 
-  it('injects trigger into GitHub React PageHeader PH_Actions container', () => {
+  it('injects trigger into GitHub React PageHeader PH_Actions container and self-heals on detach', async () => {
     const originalUrl = window.location.href;
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -421,6 +421,17 @@ describe('mountIssuePilot', () => {
     const triggerHost = document.getElementById('issuepilot-trigger-host');
     expect(triggerHost).not.toBeNull();
     expect(actionsEl?.contains(triggerHost)).toBe(true);
+
+    // Simulate GitHub React hydration removing foreign child nodes from PH_Actions
+    triggerHost?.remove();
+    const rerenderMarker = document.createElement('span');
+    actionsEl?.appendChild(rerenderMarker);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const reattachedHost = document.getElementById('issuepilot-trigger-host');
+    expect(reattachedHost).not.toBeNull();
+    expect(actionsEl?.contains(reattachedHost)).toBe(true);
 
     cleanup();
     Object.defineProperty(window, 'location', {
