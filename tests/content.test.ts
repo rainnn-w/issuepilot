@@ -146,6 +146,60 @@ describe('extractIssueContextFromDom', () => {
     expect(ctx?.comments[14].id).toBe('c-18');
     expect(ctx?.body.endsWith('... [truncated]')).toBe(true);
   });
+
+  it('extracts comments from 2025+ GitHub React DOM where #issuecomment-* is on the header', () => {
+    const doc = document.implementation.createHTMLDocument('Live React Issue');
+    doc.body.innerHTML = `
+      <div data-testid="issue-header">
+        <div data-component="PageHeader">
+          <div data-component="TitleArea">
+            <h1 data-component="PH_Title">
+              <bdi data-testid="issue-title">Crash uploading large files</bdi>
+            </h1>
+          </div>
+          <div data-component="PH_Actions"></div>
+        </div>
+        <span data-testid="header-state">Open</span>
+      </div>
+      <div data-testid="issue-body">
+        <div id="issue-body-viewer" data-testid="issue-body-viewer">
+          <div data-testid="markdown-body" class="markdown-body">Upload crashes over 500MB</div>
+        </div>
+      </div>
+      <div data-testid="issue-viewer-comments-container">
+        <ol id="issue-timeline" data-testid="issue-timeline-container">
+          <li data-wrapper-timeline-id="item-1">
+            <div class="react-issue-comment">
+              <div data-testid="comment-viewer-outer-box-999">
+                <div id="issuecomment-999" data-testid="comment-header">
+                  <a data-hovercard-type="user" href="/rainnn-w">rainnn-w</a>
+                  <relative-time datetime="2026-12-08T10:00:00Z"></relative-time>
+                </div>
+                <div class="Body__scgEjp">
+                  <div data-testid="markdown-body" class="markdown-body">Confirmed on macOS Chrome.</div>
+                </div>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    `;
+
+    const ctx = extractIssueContextFromDom(
+      doc,
+      'https://github.com/rainnn-w/repopilot-m15-e2e/issues/7',
+    );
+    expect(ctx).not.toBeNull();
+    expect(ctx?.title).toBe('Crash uploading large files');
+    expect(ctx?.body).toBe('Upload crashes over 500MB');
+    expect(ctx?.comments).toHaveLength(1);
+    expect(ctx?.comments[0]).toMatchObject({
+      id: 'issuecomment-999',
+      author: 'rainnn-w',
+      createdAt: '2026-12-08T10:00:00Z',
+      body: 'Confirmed on macOS Chrome.',
+    });
+  });
 });
 
 describe('insertReplyIntoCommentBox', () => {
@@ -278,6 +332,35 @@ describe('mountIssuePilot', () => {
 
     const hostAfterHashNav = document.getElementById('issuepilot-shadow-root');
     expect(hostAfterHashNav).toBe(initialHost);
+
+    cleanup();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL(originalUrl),
+    });
+  });
+
+  it('injects trigger into GitHub React PageHeader PH_Actions container', () => {
+    const originalUrl = window.location.href;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://github.com/rainnn-w/repopilot-m15-e2e/issues/8'),
+    });
+    window.history.replaceState({}, '', '/rainnn-w/repopilot-m15-e2e/issues/8');
+    document.body.innerHTML = `
+      <div data-testid="issue-header">
+        <div data-component="PageHeader">
+          <h1 data-component="PH_Title"><bdi data-testid="issue-title">Large upload crash</bdi></h1>
+          <div data-component="PH_Actions"></div>
+        </div>
+      </div>
+    `;
+
+    const cleanup = mountIssuePilot();
+    const actionsEl = document.querySelector('[data-component="PH_Actions"]');
+    const triggerHost = document.getElementById('issuepilot-trigger-host');
+    expect(triggerHost).not.toBeNull();
+    expect(actionsEl?.contains(triggerHost)).toBe(true);
 
     cleanup();
     Object.defineProperty(window, 'location', {

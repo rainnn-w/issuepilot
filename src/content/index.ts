@@ -51,6 +51,9 @@ const ContentRoot: React.FC<ContentRootProps> = ({ issue, triggerPortalTarget })
 
 function findHeaderActionsContainer(doc: Document): HTMLElement | null {
   const selectors = [
+    '[data-testid="issue-header"] [data-component="PH_Actions"]',
+    '[data-component="PH_Actions"]',
+    '[data-component="PageHeader.ContextAreaActions"]',
     '.gh-header-actions',
     '[data-testid="issue-header-actions"]',
     '[data-testid="header-actions"]',

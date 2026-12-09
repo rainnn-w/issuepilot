@@ -112,13 +112,23 @@ function extractCommentsFromDom(doc: Document): IssueComment[] {
     return comments;
   }
 
-  // React / Primer Issue UI fallback
-  const reactNodes = Array.from(
-    doc.querySelectorAll('[data-testid="issue-comment"], [data-testid^="issue-timeline-comment"]'),
-  );
+  // React / Primer Issue UI (2025+ GitHub Issues):
+  // Note: `#issuecomment-<id>` is now on the comment HEADER, not the outer container,
+  // so we match the outer comment wrappers first (`comment-viewer-outer-box-*`).
+  let reactNodes = Array.from(doc.querySelectorAll('[data-testid^="comment-viewer-outer-box-"]'));
+  if (reactNodes.length === 0) {
+    reactNodes = Array.from(
+      doc.querySelectorAll(
+        '.react-issue-comment, [data-testid="issue-comment"], [data-testid^="issue-timeline-comment"]',
+      ),
+    );
+  }
   for (const node of reactNodes) {
+    const headerEl = node.querySelector('[id^="issuecomment-"], [data-testid="comment-header"]');
     const id =
+      headerEl?.getAttribute('id') ||
       node.getAttribute('data-comment-id') ||
+      node.getAttribute('data-testid') ||
       node.getAttribute('id') ||
       `react-${comments.length}`;
     if (seenIds.has(id)) continue;
@@ -134,11 +144,17 @@ function extractCommentsFromDom(doc: Document): IssueComment[] {
     const author =
       queryFirstText(node, [
         '[data-testid="avatar-link"]',
+        '[data-testid="comment-header"] a[data-hovercard-type="user"]',
+        '[data-testid="comment-header"] a[href^="/"]',
         'a[data-hovercard-type="user"]',
         '.author',
       ]) || 'unknown';
     const authorAssociation =
-      queryFirstText(node, ['[data-testid="author-association"]', '.prc-Label-Label']) || '';
+      queryFirstText(node, [
+        '[data-testid="author-association"]',
+        '[data-testid="comment-header"] [class*="Label"]',
+        '.prc-Label-Label',
+      ]) || '';
     const timeEl = node.querySelector('relative-time[datetime], time[datetime]');
     const createdAt = timeEl?.getAttribute('datetime') ?? '';
     const body = truncateText(bodyEl.textContent ?? '', MAX_COMMENT_BODY_CHARS);
@@ -191,7 +207,9 @@ export function extractIssueContextFromDom(doc: Document, url: string): IssueCon
   const author =
     queryFirstText(doc, [
       '.gh-header-meta .author',
+      '[data-testid="issue-body-header-author"]',
       '[data-testid="issue-header"] a.author',
+      '[data-testid="issue-header"] a[data-hovercard-type="user"]',
       '[data-testid="issue-body"] [data-testid="avatar-link"]',
       '#show_issue .timeline-comment .author',
     ]) || 'unknown';
