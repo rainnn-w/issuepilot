@@ -142,6 +142,7 @@ export async function runTriageAgent(params: RunTriageAgentParams): Promise<Tria
         let resultSummary = 'Completed';
         let toolContent = '';
 
+        let isRateLimited = false;
         try {
           const rawResult = await executeGitHubTool(tc.name, tc.arguments, {
             client: githubClient,
@@ -161,6 +162,9 @@ export async function runTriageAgent(params: RunTriageAgentParams): Promise<Tria
             stepStatus = 'degraded';
             resultSummary =
               (rawResult as { message?: string }).message ?? 'Degraded (no GitHub PAT)';
+            if ((rawResult as { reason?: string }).reason === 'RATE_LIMITED') {
+              isRateLimited = true;
+            }
           } else if (
             rawResult &&
             typeof rawResult === 'object' &&
@@ -205,6 +209,7 @@ export async function runTriageAgent(params: RunTriageAgentParams): Promise<Tria
 
         return {
           completedStep,
+          isRateLimited,
           toolMessage: {
             role: 'tool' as const,
             content: toolContent,
@@ -217,9 +222,18 @@ export async function runTriageAgent(params: RunTriageAgentParams): Promise<Tria
 
     throwIfAborted(signal);
 
-    for (const { completedStep, toolMessage } of toolExecutions) {
+    let hitRateLimit = false;
+    for (const { completedStep, isRateLimited, toolMessage } of toolExecutions) {
       trace.push(completedStep);
       messages.push(toolMessage);
+      if (isRateLimited) {
+        hitRateLimit = true;
+      }
+    }
+
+    // Stop further GitHub exploration rounds immediately on API rate limit
+    if (hitRateLimit) {
+      break;
     }
   }
 

@@ -336,6 +336,34 @@ describe('github/tools', () => {
     expect(res.truncated).toBe(true);
     expect(res.content.length).toBeLessThanOrEqual(MAX_FILE_READ_CHARS);
   });
+
+  it('degrades gracefully with PAT guidance when GitHub API rate limit is exceeded', async () => {
+    const fetchMock = vi.fn(async () =>
+      makeJsonResponse(
+        { message: 'API rate limit exceeded for 1.2.3.4.' },
+        {
+          status: 403,
+          headers: {
+            'X-RateLimit-Remaining': '0',
+            'X-RateLimit-Limit': '60',
+            'X-RateLimit-Reset': '1700000100',
+          },
+        },
+      ),
+    );
+    const client = new GitHubClient('', fetchMock);
+    const res = await executeGitHubTool(
+      'read_repo_file',
+      { path: 'src/upload.js' },
+      { client, owner: 'acme', repo: 'app', hasPat: false },
+    );
+
+    expect(res).toMatchObject({
+      degraded: true,
+      reason: 'RATE_LIMITED',
+    });
+    expect((res as { message: string }).message).toContain('GitHub PAT');
+  });
 });
 
 describe('github/actions', () => {

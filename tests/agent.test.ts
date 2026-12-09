@@ -179,6 +179,61 @@ describe('runTriageAgent', () => {
     expect(report.suggestedLabels[0].name).toBe('needs-repro');
   });
 
+  it('exits exploration early and jumps to synthesis when a tool hits RATE_LIMITED', async () => {
+    let callCount = 0;
+    const provider: LLMProvider = {
+      async chat(params: LLMChatParams): Promise<LLMResponse> {
+        callCount++;
+        if (callCount === 1) {
+          return {
+            content: '',
+            toolCalls: [{ id: 'tc_1', name: 'read_repo_file', arguments: { path: 'src/upload.js' } }],
+            usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+            finishReason: 'tool_calls',
+          };
+        }
+        expect(params.tools).toBeUndefined();
+        return {
+          content: JSON.stringify({
+            verdict: {
+              category: 'bug',
+              priority: 'P1',
+              confidence: 'medium',
+              recommendedAction: 'Confirm upload size limit',
+              summary: 'Synthesized after GitHub rate limit.',
+            },
+            replyDraft: 'Thanks for the report!',
+            replyIntent: 'investigate_hint',
+          }),
+          toolCalls: [],
+          usage: { promptTokens: 15, completionTokens: 20, totalTokens: 35 },
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    mockExecuteGitHubTool.mockResolvedValueOnce({
+      degraded: true,
+      reason: 'RATE_LIMITED',
+      message: 'Unauthenticated GitHub API rate limit exceeded.',
+    });
+
+    const report = await runTriageAgent({
+      issue: makeIssue(),
+      provider,
+      modelName: 'gpt-4.1-mini',
+      githubClient: new GitHubClient(''),
+      hasPat: false,
+      playbook: null,
+      replyLanguage: 'en-US',
+    });
+
+    expect(callCount).toBe(2);
+    expect(mockExecuteGitHubTool).toHaveBeenCalledTimes(1);
+    expect(report.trace[0].status).toBe('degraded');
+    expect(report.verdict.summary).toBe('Synthesized after GitHub rate limit.');
+  });
+
   it('honors AbortSignal and aborts before/during execution', async () => {
     const controller = new AbortController();
     const provider: LLMProvider = {

@@ -1,5 +1,5 @@
 import { MAX_FILE_READ_CHARS, MAX_FILE_READ_LINES } from '../shared/constants';
-import type { GitHubClient } from './client';
+import { GitHubApiError, type GitHubClient } from './client';
 
 export interface GitHubToolDefinition {
   name: 'search_issues_and_prs' | 'search_code' | 'read_repo_file';
@@ -326,14 +326,31 @@ export async function executeGitHubTool(
   args: Record<string, unknown>,
   ctx: GitHubToolContext,
 ): Promise<unknown> {
-  switch (toolName) {
-    case 'search_issues_and_prs':
-      return runSearchIssuesAndPrs(args, ctx);
-    case 'search_code':
-      return runSearchCode(args, ctx);
-    case 'read_repo_file':
-      return runReadRepoFile(args, ctx);
-    default:
-      throw new Error(`Unknown GitHub tool: ${toolName}`);
+  try {
+    switch (toolName) {
+      case 'search_issues_and_prs':
+        return await runSearchIssuesAndPrs(args, ctx);
+      case 'search_code':
+        return await runSearchCode(args, ctx);
+      case 'read_repo_file':
+        return await runReadRepoFile(args, ctx);
+      default:
+        throw new Error(`Unknown GitHub tool: ${toolName}`);
+    }
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.code === 'rate_limited') {
+      const resetHint = err.rateLimit?.resetAt
+        ? ` Resets around ${new Date(err.rateLimit.resetAt).toISOString()}.`
+        : '';
+      return {
+        degraded: true,
+        reason: 'RATE_LIMITED',
+        resetAt: err.rateLimit?.resetAt ?? null,
+        message: ctx.hasPat
+          ? `GitHub API rate limit exceeded.${resetHint} Proceed with final synthesis using available context.`
+          : `Unauthenticated GitHub API rate limit exceeded (60 req/hr per IP).${resetHint} Add a GitHub PAT in Settings for 5,000 req/hr. Proceed with final synthesis using available context.`,
+      };
+    }
+    throw err;
   }
 }
