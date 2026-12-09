@@ -6,6 +6,25 @@
 
 ---
 
+## 界面预览
+
+### 1. 研判报告（Triage Report）
+在 GitHub Issue 页面原生嵌入入口按钮与右侧抽屉（支持右上角一键 `中/EN` 切换显示与分析语言），给出研判结论、信息完整度审计、相似 Issue/PR 查重、源码定位假设与真实仓库标签建议：
+
+![IssuePilot 研判报告](./docs/screenshot-report.png)
+
+### 2. 回复工坊（Reply Studio）
+支持 6 种维护者快捷意图切换与一句话自定义改写，仅一键填入原生评论框由人审阅提交（绝不自动发评）：
+
+![IssuePilot 回复工坊](./docs/screenshot-reply.png)
+
+### 3. 实时检索轨迹（Agent Trace）
+流式展示 Agent 每轮并发工具调用（`search_issues_and_prs`、`search_code`、`read_repo_file`）的执行参数、结果、耗时与 Token 消耗：
+
+![IssuePilot 检索轨迹](./docs/screenshot-trace.png)
+
+---
+
 ## 为什么做 IssuePilot？（仓库维护者视角）
 
 维护者处理 Issue 时的真正痛点并不是“把正文总结一遍”，而是频繁的上下文切换、重复查证和误操作风险：

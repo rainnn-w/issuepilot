@@ -6,6 +6,25 @@
 
 ---
 
+## Screenshots
+
+### 1. Triage Report
+Natively injected into GitHub Issue pages with a collapsible right-hand drawer (including a one-click `中/EN` language switcher in the header), delivering structured verdicts, completeness audits, duplicate detection, source code pointers, and verified repository label suggestions:
+
+![IssuePilot Triage Report](./docs/screenshot-report.png)
+
+### 2. Reply Studio
+Supports 6 quick maintainer reply intents plus one-line custom AI rewrites, inserting drafts into GitHub's native comment box for human review (never auto-posting):
+
+![IssuePilot Reply Studio](./docs/screenshot-reply.png)
+
+### 3. Agent Trace
+Streams each round of parallel repository tool calls (`search_issues_and_prs`, `search_code`, `read_repo_file`) with arguments, results, latency, and cumulative token usage:
+
+![IssuePilot Agent Trace](./docs/screenshot-trace.png)
+
+---
+
 ## Why IssuePilot? (Maintainer Perspective)
 
 Triaging issues is rarely about "summarizing a paragraph." The real bottlenecks for maintainers are:
