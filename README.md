@@ -1,0 +1,133 @@
+# IssuePilot — GitHub Issue Triage Copilot
+
+> A Chrome Manifest V3 browser extension designed from a **repository maintainer's perspective** to deliver zero-context-switch, evidence-backed, human-in-the-loop Issue triage directly inside GitHub Issue pages.
+
+## Why IssuePilot? (Maintainer Perspective)
+
+Triaging issues is rarely about "summarizing a paragraph." The real bottlenecks for maintainers are:
+
+1. **Context switching & duplicate hunting**: Checking whether an issue was already reported, partially fixed in a PR, or discussed months ago.
+2. **Codebase verification**: Tracing error messages or symbols back to concrete source files before replying.
+3. **Information completeness**: Quickly identifying whether reproduction steps, versions, or logs are missing.
+4. **Consistent labeling & tone**: Applying only real repository labels and replying politely across multiple repositories with different triage conventions.
+5. **Trust & safety boundaries**: Maintainers will not accept an extension that auto-posts comments or auto-closes issues on their behalf.
+
+**IssuePilot** addresses these bottlenecks with three core principles:
+
+- **Pure Local, Zero Backend, BYOK**: All credentials (LLM API Key and optional GitHub PAT) stay in `chrome.storage.local` inside the extension's privileged background context.
+- **Human-in-the-Loop Safety**: Never auto-posts comments or closes issues. Reply drafts are inserted into GitHub's native comment box (with append confirmation when existing text is present) for human review. Labels are applied incrementally via `POST /repos/{owner}/{repo}/issues/{number}/labels` only after explicit checkbox confirmation.
+- **Evidence-Backed & Graceful Degradation**: Every similar issue and code pointer is backed by live repository tool calls and scoped to the current repository. When no GitHub PAT is configured (or rate limits hit), the extension degrades cleanly without breaking the main flow.
+
+---
+
+## Core Features
+
+### 1. Native GitHub Page Integration & SPA Support
+- Activates strictly on `https://github.com/{owner}/{repo}/issues/{number}` (never on `/pull/*` or issue list pages).
+- Injects a native-styled **Triage Copilot** button into the issue header action bar (with floating fallback) and toggles a 420px right-hand drawer via click or `Alt+Shift+T`.
+- **Shadow DOM** style isolation with automatic GitHub light/dark theme synchronization (`MutationObserver` + `prefers-color-scheme`).
+- Multi-layer SPA route detection (`turbo:load`, `popstate`, `Navigation` API, and `MutationObserver` URL fallback) to handle both classic Turbo and React/Primer GitHub navigation across Chrome's Isolated World boundary.
+
+### 2. Bounded 3-Tool Agentic Triage Engine
+Instead of maintaining heavy offline vector indices, the background Service Worker runs a lightweight tool-use loop (capped at **4 tool rounds** + a forced tool-free final synthesis turn, with parallel same-round tool execution and `AbortController` cancellation):
+
+| Tool | Purpose | Safeguards |
+| --- | --- | --- |
+| `search_issues_and_prs` | Find duplicates, related issues, and prior fix PRs | Strictly scoped to `repo:{owner}/{repo}`; strips injected `repo:/org:/user:` qualifiers |
+| `search_code` | Locate symbols, error strings, and relevant modules | Gracefully degrades with a structured hint when no GitHub PAT is set |
+| `read_repo_file` | Read up to 200 lines / 8,000 chars of repository source | Rejects path traversal (`..`, `%2e%2e`, backslashes, null bytes, leading `/`); UTF-8 Base64 decoding |
+
+### 3. Three-Tab Maintainer Drawer
+- **Triage Report**:
+  - Verdict card (`category`, `priority` P0–P3, `confidence`, `recommendedAction`, `summary`).
+  - Long-thread TL;DR (`progress`, `consensus`, `blockers`, `waitingOn`) for multi-comment discussions.
+  - Completeness audit (`provided` vs `missing` reproduction/environment info).
+  - Similar Issues / PRs and Code Pointers with clickable, repo-scoped GitHub links.
+  - Label suggestions strictly filtered against real repository labels (zero hallucinated labels, excluding already-applied labels) with one-click incremental apply or PAT-free fallback (copy label names + focus native Labels picker).
+- **Reply Studio**:
+  - Editable Markdown draft with one-click intent switching (`ask_repro`, `mark_duplicate`, `confirm_bug`, `redirect_discussion`, `decline_politely`, `investigate_hint`) and custom one-line rewrite instructions.
+  - Inserts into GitHub's native comment box using the native `HTMLTextAreaElement.prototype.value` setter + `input`/`change` event dispatch (compatible with React controlled textareas).
+- **Agent Trace**:
+  - Real-time execution timeline streamed over `chrome.runtime.Port`, showing every tool call, status (`running` / `success` / `degraded` / `error`), latency, and cumulative token usage.
+
+### 4. Repo Playbook, Local LRU Cache & Multi-Provider BYOK
+- **Repo Playbook**: Per-repository (`owner/repo`) triage rules and optional auto-analyze toggle.
+- **Caching**: Local LRU cache (up to 100 issues) with freshness checks (`updatedAt`, `commentCount`, `playbookHash`) + 6-hour per-repo label cache.
+- **Providers**: OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, local Ollama, etc.), Anthropic Claude, and Google Gemini, with dynamic `optional_host_permissions` requests for custom endpoints.
+- **Bilingual UI**: Simplified Chinese (`zh-CN`) and English (`en-US`), plus auto/locked reply language.
+
+---
+
+## Architecture
+
+```text
+GitHub Issue Page (Content Script, Isolated World)
+ ├── DOM Context Extractor (Issue metadata + smart 5+10 comment truncation)
+ ├── Shadow DOM UI (HeaderTrigger + DrawerApp: Report / Reply / Trace / Playbook)
+ └── Native DOM Bridges (Comment box setter, native Labels picker focus)
+        │
+        │  chrome.runtime.Port (streaming status & trace)
+        │  chrome.runtime.sendMessage (minimal-privilege config & actions)
+        ▼
+Background Service Worker (MV3)
+ ├── Agent Engine (<=4 tool rounds, parallel tool calls, AbortController)
+ ├── LLM Adapters (OpenAI-compatible / Anthropic / Gemini + resilient JSON extractor)
+ ├── GitHub Client (host-locked to api.github.com, PAT redaction, rate-limit tracking)
+ └── Storage Layer (chrome.storage.local: settings, Repo Playbooks, LRU cache, label TTL cache)
+```
+
+### Security & Privacy Design
+- **Privilege Separation**: Content scripts only receive `uiLocale` and `playbooks` via `GET_CONTENT_CONFIG`; `GET_SETTINGS` / `SAVE_SETTINGS` / connection tests are restricted to extension pages (`options.html` / `popup.html`), and `SAVE_PLAYBOOK` never returns API keys or PATs to the page.
+- **Prompt Injection Hardening**: Untrusted issue titles, bodies, and comments are wrapped in `<untrusted_issue_content>` delimiters with explicit system-level anti-injection constraints. Output links are validated against `https://github.com/{owner}/{repo}/...` both during normalization and at UI render time.
+- **Minimal Permissions**: Only `storage` in `permissions`; custom LLM endpoints request host access on demand via `optional_host_permissions`.
+
+---
+
+## Quick Start
+
+### Prerequisites
+- Node.js 20+ and npm
+- Google Chrome / Chromium (MV3)
+
+### Install, Test & Build
+```bash
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+### Load in Chrome
+1. Open `chrome://extensions/` and enable **Developer mode**.
+2. Click **Load unpacked** and select the generated `dist/` directory.
+3. Click the **IssuePilot** extension icon → **Open Settings** to configure your LLM provider (or local Ollama endpoint) and optional GitHub Fine-grained PAT (`Issues: Read and write`, `Contents: Read`).
+4. Navigate to any GitHub Issue page (e.g. `https://github.com/{owner}/{repo}/issues/{number}`) and click **Triage Copilot** (or press `Alt+Shift+T`).
+
+---
+
+## Project Structure
+
+```text
+├── public/                 # MV3 manifest.json & generated extension icons
+├── scripts/                # Multi-entry Vite MV3 build & PNG icon generator
+├── src/
+│   ├── shared/             # Frozen types, message contracts, constants, i18n, hash
+│   ├── storage/            # Settings, Repo Playbooks, LRU cache, label TTL cache
+│   ├── github/             # GitHub API client, 3 agent tools, label actions
+│   ├── llm/                # OpenAI/Anthropic/Gemini providers & JSON normalizer
+│   ├── agent/              # Bounded triage loop, prompts, reply rewriter
+│   ├── background/         # MV3 Service Worker, Port stream & message router
+│   ├── content/            # GitHub DOM integration, Shadow DOM mount & Drawer UI
+│   ├── options/            # Extension settings & Playbook management page
+│   └── popup/              # Toolbar quick-status popup
+├── tests/                  # Vitest + jsdom + React Testing Library test suite
+└── PRD.md                  # Product Requirements Document
+```
+
+---
+
+## Future Roadmap
+- **Issue List Batch Pre-Triage**: Surface lightweight priority/duplicate badges directly on `/issues` list views.
+- **Assignee Routing**: Inspect `CODEOWNERS` and recent file commit history to suggest reviewers/assignees.
+- **Auto-Playbook Bootstrap**: Parse `.github/ISSUE_TEMPLATE/*` and `CONTRIBUTING.md` to pre-populate repository triage rules.
+- **Offline Evaluation Harness**: Benchmark label F1, duplicate Recall@K, and code-pointer accuracy on historical closed issues.

@@ -1,0 +1,389 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DrawerApp } from '../src/content/ui/DrawerApp';
+import { ReplyStudioTab } from '../src/content/ui/ReplyStudioTab';
+import { TriageReportTab } from '../src/content/ui/TriageReportTab';
+import { OptionsApp } from '../src/options/OptionsApp';
+import { PopupApp } from '../src/popup/PopupApp';
+import { DEFAULT_SETTINGS } from '../src/shared/constants';
+import { TRIAGE_PORT_NAME } from '../src/shared/messages';
+import type { IssueContext, TriageReport } from '../src/shared/types';
+
+const mockIssue: IssueContext = {
+  owner: 'acme',
+  repo: 'widget',
+  issueNumber: 42,
+  url: 'https://github.com/acme/widget/issues/42',
+  title: 'Button fails to submit',
+  body: 'When clicking submit, nothing happens.',
+  state: 'open',
+  author: 'alice',
+  authorAssociation: 'NONE',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-02T00:00:00Z',
+  existingLabels: [],
+  repoLabels: [{ name: 'bug', color: 'd73a4a', description: 'Bug report' }],
+  comments: [],
+  totalCommentCount: 0,
+  commentsTruncated: false,
+};
+
+const mockReport: TriageReport = {
+  verdict: {
+    category: 'bug',
+    priority: 'P1',
+    confidence: 'high',
+    recommendedAction: 'Request minimal repro and confirm',
+    summary: 'Likely event handler regression.',
+  },
+  threadSummary: {
+    progress: 'Reported by user',
+    consensus: 'None yet',
+    blockers: 'Missing browser version',
+    waitingOn: 'author',
+  },
+  completeness: {
+    provided: ['Description'],
+    missing: ['Reproduction repo'],
+  },
+  similarIssues: [
+    {
+      number: 10,
+      title: 'Safe GitHub Link',
+      state: 'closed',
+      isPullRequest: false,
+      url: 'https://github.com/acme/widget/issues/10',
+      reason: 'Similar symptom',
+    },
+    {
+      number: 11,
+      title: 'Unsafe XSS Link',
+      state: 'open',
+      isPullRequest: false,
+      url: 'javascript:alert(1)',
+      reason: 'Malicious URL test',
+    },
+  ],
+  codePointers: [
+    {
+      path: 'src/submit.ts',
+      lineRange: '10-20',
+      url: 'https://github.com/acme/widget/blob/main/src/submit.ts#L10-L20',
+      hypothesis: 'Submit handler early return',
+    },
+    {
+      path: 'src/evil.ts',
+      url: 'https://evil.example.com/bad',
+      hypothesis: 'Non-github URL should not be linked',
+    },
+  ],
+  suggestedLabels: [
+    {
+      name: 'bug',
+      color: 'd73a4a',
+      reason: 'Broken submit behavior',
+    },
+  ],
+  replyDraft: 'Thanks for reporting! Could you share a minimal reproduction?',
+  replyIntent: 'ask_repro',
+  trace: [
+    {
+      id: 'step-1',
+      round: 1,
+      toolName: 'search_issues_and_prs',
+      argsSummary: 'query="submit"',
+      status: 'success',
+      resultSummary: 'Found 1 similar issue',
+      durationMs: 120,
+    },
+  ],
+  tokenUsage: {
+    promptTokens: 500,
+    completionTokens: 200,
+    totalTokens: 700,
+  },
+  generatedAt: '2026-01-02T00:00:00Z',
+  model: 'gpt-4.1-mini',
+};
+
+afterEach(() => {
+  cleanup();
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+});
+
+describe('TriageReportTab', () => {
+  it('renders only https://github.com/ links and blocks unsafe URLs', () => {
+    render(
+      <TriageReportTab
+        locale="en-US"
+        owner="acme"
+        repo="widget"
+        issueNumber={42}
+        report={mockReport}
+      />,
+    );
+
+    const safeIssueLink = screen.getByRole('link', { name: /#10 Safe GitHub Link/i });
+    expect(safeIssueLink.getAttribute('href')).toBe('https://github.com/acme/widget/issues/10');
+
+    expect(screen.queryByRole('link', { name: /#11 Unsafe XSS Link/i })).toBeNull();
+    expect(screen.getByText(/#11 Unsafe XSS Link/i)).toBeTruthy();
+
+    const safeCodeLink = screen.getByRole('link', { name: /src\/submit\.ts:10-20/i });
+    expect(safeCodeLink.getAttribute('href')).toContain('https://github.com/');
+
+    expect(screen.queryByRole('link', { name: /src\/evil\.ts/i })).toBeNull();
+    expect(screen.getByText('src/evil.ts')).toBeTruthy();
+  });
+
+  it('blocks cross-repo GitHub links to prevent phishing via prompt injection', () => {
+    const crossRepoReport: TriageReport = {
+      ...mockReport,
+      similarIssues: [
+        {
+          number: 99,
+          title: 'Cross Repo Phish',
+          state: 'open',
+          isPullRequest: false,
+          url: 'https://github.com/attacker/evil-repo/issues/99',
+          reason: 'Should not be linked',
+        },
+      ],
+    };
+
+    render(
+      <TriageReportTab
+        locale="en-US"
+        owner="acme"
+        repo="widget"
+        issueNumber={42}
+        report={crossRepoReport}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /#99 Cross Repo Phish/i })).toBeNull();
+    expect(screen.getByText(/#99 Cross Repo Phish/i)).toBeTruthy();
+  });
+
+  it('shows graceful PAT fallback UI when APPLY_LABELS returns needs_pat', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      applyResult: {
+        ok: false,
+        appliedLabels: [],
+        fallbackMode: 'needs_pat',
+        message: 'No GitHub PAT configured.',
+      },
+    });
+
+    render(
+      <TriageReportTab
+        locale="en-US"
+        owner="acme"
+        repo="widget"
+        issueNumber={42}
+        report={mockReport}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Selected Labels' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('labels-pat-fallback')).toBeTruthy();
+    });
+    expect(screen.getByRole('button', { name: 'Copy Label Names' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Focus Native Labels Picker' })).toBeTruthy();
+  });
+});
+
+describe('ReplyStudioTab', () => {
+  it('confirms before appending when comment box already has user draft', () => {
+    const textarea = document.createElement('textarea');
+    textarea.id = 'new_comment_field';
+    textarea.value = 'User existing draft';
+    document.body.appendChild(textarea);
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+
+    render(
+      <ReplyStudioTab
+        locale="en-US"
+        replyDraft="AI generated reply"
+        replyIntent="ask_repro"
+        isRewriting={false}
+        rewriteError={null}
+        onRewrite={vi.fn()}
+      />,
+    );
+
+    const insertBtn = screen.getByRole('button', { name: 'Insert into Comment Box' });
+
+    // First click: user cancels -> existing draft untouched
+    fireEvent.click(insertBtn);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(textarea.value).toBe('User existing draft');
+
+    // Second click: user confirms -> appended without overwriting
+    fireEvent.click(insertBtn);
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    expect(textarea.value).toBe('User existing draft\n\nAI generated reply');
+  });
+});
+
+describe('DrawerApp', () => {
+  it('loads settings, connects to triage port, and shows NO_API_KEY action', async () => {
+    const portListeners: Array<(msg: unknown) => void> = [];
+    const mockPort = {
+      postMessage: vi.fn(),
+      disconnect: vi.fn(),
+      onMessage: {
+        addListener: vi.fn((fn: (msg: unknown) => void) => portListeners.push(fn)),
+        removeListener: vi.fn(),
+      },
+      onDisconnect: {
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      },
+    };
+
+    vi.mocked(chrome.runtime.connect).mockReturnValue(mockPort as unknown as chrome.runtime.Port);
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        return {
+          ok: true,
+          uiLocale: 'en-US',
+          playbooks: {},
+        };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0, cachedEntry: null, isStale: false };
+      }
+      return { ok: true };
+    });
+
+    render(<DrawerApp issue={mockIssue} initialOpen={true} />);
+
+    const analyzeBtns = await screen.findAllByRole('button', { name: 'Analyze Issue' });
+    fireEvent.click(analyzeBtns[0]);
+
+    expect(chrome.runtime.connect).toHaveBeenCalledWith({ name: TRIAGE_PORT_NAME });
+    expect(mockPort.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'START_TRIAGE' }),
+    );
+
+    const sentMsg = mockPort.postMessage.mock.calls[0][0] as { requestId: string };
+    for (const listener of portListeners) {
+      listener({
+        type: 'TRIAGE_ERROR',
+        requestId: sentMsg.requestId,
+        code: 'NO_API_KEY',
+        message: 'Missing key',
+      });
+    }
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+    expect(screen.getByRole('button', { name: 'Open Settings' })).toBeTruthy();
+  });
+
+  it('does not re-run GET_CONTENT_CONFIG when locale updates', async () => {
+    let configCallCount = 0;
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        configCallCount += 1;
+        return {
+          ok: true,
+          uiLocale: 'zh-CN',
+          playbooks: {},
+        };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0, cachedEntry: null, isStale: false };
+      }
+      return { ok: true };
+    });
+
+    render(<DrawerApp issue={mockIssue} initialOpen={true} />);
+
+    await screen.findAllByRole('button', { name: '开始分析' });
+    expect(configCallCount).toBe(1);
+  });
+});
+
+describe('PopupApp', () => {
+  it('shows local keyless badge when baseUrl is localhost and apiKey is empty', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_SETTINGS') {
+        return {
+          ok: true,
+          settings: {
+            ...DEFAULT_SETTINGS,
+            uiLocale: 'en-US',
+            provider: {
+              kind: 'openai_compatible',
+              baseUrl: 'http://localhost:11434/v1',
+              apiKey: '',
+              model: 'qwen2.5-coder:14b',
+            },
+          },
+        };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 2 };
+      }
+      return { ok: true };
+    });
+
+    render(<PopupApp />);
+
+    expect(await screen.findByText('Local (No key)')).toBeTruthy();
+    expect(screen.queryByText('Not configured')).toBeNull();
+  });
+});
+
+describe('OptionsApp', () => {
+  it('aborts save and shows permissionDenied when host permission is denied', async () => {
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_SETTINGS') {
+        return {
+          ok: true,
+          settings: { ...DEFAULT_SETTINGS, uiLocale: 'en-US' },
+        };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0 };
+      }
+      return { ok: true };
+    });
+
+    const originalPermissions = chrome.permissions;
+    Object.defineProperty(chrome, 'permissions', {
+      configurable: true,
+      value: {
+        contains: vi.fn().mockResolvedValue(false),
+        request: vi.fn().mockResolvedValue(false),
+      },
+    });
+
+    render(<OptionsApp />);
+
+    const saveBtns = await screen.findAllByRole('button', { name: 'Save Settings' });
+    fireEvent.click(saveBtns[0]);
+
+    expect(
+      await screen.findByText('Host permission was not granted for this custom API Base URL.'),
+    ).toBeTruthy();
+    expect(sendSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SAVE_SETTINGS' }));
+
+    Object.defineProperty(chrome, 'permissions', {
+      configurable: true,
+      value: originalPermissions,
+    });
+  });
+});
