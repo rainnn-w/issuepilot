@@ -119,6 +119,7 @@ const zhCN = {
   'batch.run': '开始批量预分诊 ({count})',
   'batch.running': '正在批量预分诊...',
   'batch.empty': '当前列表未检测到可分析的 Issue。',
+  'batch.refresh': '刷新列表',
   'batch.flag.high_priority': '高优',
   'batch.flag.possible_duplicate': '疑似重复',
   'batch.flag.missing_repro': '缺复现信息',
@@ -161,6 +162,7 @@ const zhCN = {
   'popup.patOptionalNotSet': '可选（未配置）',
   'popup.cachedIssues': '已缓存 Issue',
   'popup.currentTab': '当前标签页',
+  'popup.issuesList': '{repo}（Issue 列表页）',
   'popup.notIssuePage': '非 GitHub Issue 页面',
   'popup.openSettings': '打开完整设置',
 };
@@ -277,6 +279,7 @@ const enUS: Record<keyof typeof zhCN, string> = {
   'batch.run': 'Run Batch Triage ({count})',
   'batch.running': 'Running batch pre-triage...',
   'batch.empty': 'No issues detected on this page.',
+  'batch.refresh': 'Refresh',
   'batch.flag.high_priority': 'High Priority',
   'batch.flag.possible_duplicate': 'Possible Duplicate',
   'batch.flag.missing_repro': 'Missing Repro',
@@ -319,6 +322,7 @@ const enUS: Record<keyof typeof zhCN, string> = {
   'popup.patOptionalNotSet': 'Optional (Not set)',
   'popup.cachedIssues': 'Cached Issues',
   'popup.currentTab': 'Current Tab',
+  'popup.issuesList': '{repo} (Issues List)',
   'popup.notIssuePage': 'Not a GitHub Issue',
   'popup.openSettings': 'Open Full Settings',
 };

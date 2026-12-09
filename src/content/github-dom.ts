@@ -405,12 +405,13 @@ export function extractIssueListItemsFromDom(
   const prefix = `/${owner.toLowerCase()}/${repo.toLowerCase()}/issues/`;
 
   const candidateLinks = Array.from(
-    doc.querySelectorAll<HTMLAnchorElement>(
-      'a[data-testid="issue-pr-title-link"], a[data-testid="issue-row-title-link"], a.js-navigation-open[href*="/issues/"], li[data-listview-item-id] a[href*="/issues/"], .js-issue-row a[href*="/issues/"], main a[href*="/issues/"]',
-    ),
+    doc.querySelectorAll<HTMLAnchorElement>('a[href*="/issues/"]'),
   );
 
   for (const link of candidateLinks) {
+    if (link.closest('header, nav, footer, #issuepilot-batch-root, #issuepilot-shadow-root')) {
+      continue;
+    }
     const rawHref = link.getAttribute('href') ?? '';
     if (!rawHref) continue;
 

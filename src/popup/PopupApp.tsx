@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { parseGitHubIssueUrl } from '../content/github-dom';
+import { parseGitHubIssuesListUrl, parseGitHubIssueUrl } from '../content/github-dom';
 import { DEFAULT_SETTINGS } from '../shared/constants';
 import { t } from '../shared/i18n';
 import type { RuntimeResponse } from '../shared/messages';
@@ -9,6 +9,7 @@ export const PopupApp: React.FC = () => {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [cacheCount, setCacheCount] = useState<number>(0);
   const [currentIssue, setCurrentIssue] = useState<string | null>(null);
+  const [currentListRepo, setCurrentListRepo] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -34,6 +35,11 @@ export const PopupApp: React.FC = () => {
             const parsed = parseGitHubIssueUrl(url);
             if (parsed) {
               setCurrentIssue(`${parsed.owner}/${parsed.repo}#${parsed.issueNumber}`);
+            } else {
+              const parsedList = parseGitHubIssuesListUrl(url);
+              if (parsedList) {
+                setCurrentListRepo(`${parsedList.owner}/${parsedList.repo}`);
+              }
             }
           }
         }
@@ -94,7 +100,11 @@ export const PopupApp: React.FC = () => {
         <div className="pop-row">
           <span className="pop-label">{t(locale, 'popup.currentTab')}</span>
           <span className="pop-value">
-            {currentIssue ? currentIssue : t(locale, 'popup.notIssuePage')}
+            {currentIssue
+              ? currentIssue
+              : currentListRepo
+                ? t(locale, 'popup.issuesList', { repo: currentListRepo })
+                : t(locale, 'popup.notIssuePage')}
           </span>
         </div>
       </section>

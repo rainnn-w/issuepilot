@@ -190,12 +190,6 @@ export function mountIssuePilot(): () => void {
     }
 
     const rows = extractIssueListItemsFromDom(document, parsedList.owner, parsedList.repo);
-    if (rows.length === 0) {
-      if (attempt < 10) {
-        retryTimer = window.setTimeout(() => tryMount(attempt + 1), 250);
-      }
-      return;
-    }
 
     const theme = detectGitHubTheme(document);
     const batchHost = document.createElement('div');

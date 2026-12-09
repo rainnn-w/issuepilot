@@ -8,6 +8,7 @@ import type {
 } from '../../shared/types';
 import {
   clearInlineBatchBadges,
+  extractIssueListItemsFromDom,
   injectInlineBatchBadges,
   type ExtractedIssueListRow,
 } from '../github-dom';
@@ -36,20 +37,62 @@ function getPriorityClass(priority: string): string {
 export const BatchTriageBar: React.FC<BatchTriageBarProps> = ({
   owner,
   repo,
-  rows,
+  rows: initialRows,
   initialOpen = false,
 }) => {
   const [open, setOpen] = useState(initialOpen);
   const [locale, setLocale] = useState<UILocale>(detectDefaultLocale());
+  const [rows, setRows] = useState<ExtractedIssueListRow[]>(initialRows);
   const [selectedNumbers, setSelectedNumbers] = useState<number[]>(() => {
-    const unlabeled = rows.filter((r) => r.item.labels.length === 0).map((r) => r.item.number);
-    const defaults = unlabeled.length > 0 ? unlabeled : rows.map((r) => r.item.number);
+    const unlabeled = initialRows.filter((r) => r.item.labels.length === 0).map((r) => r.item.number);
+    const defaults = unlabeled.length > 0 ? unlabeled : initialRows.map((r) => r.item.number);
     return defaults.slice(0, 10);
   });
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<BatchTriageItemResult[]>([]);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const rescanRows = useCallback(() => {
+    const nextRows = extractIssueListItemsFromDom(document, owner, repo);
+    setRows((prev) => {
+      const prevKey = prev.map((r) => r.item.number).join(',');
+      const nextKey = nextRows.map((r) => r.item.number).join(',');
+      if (prevKey === nextKey) return prev;
+      setSelectedNumbers((currSel) => {
+        if (currSel.length > 0) {
+          const valid = new Set(nextRows.map((r) => r.item.number));
+          const kept = currSel.filter((n) => valid.has(n));
+          if (kept.length > 0) return kept;
+        }
+        const unlabeled = nextRows.filter((r) => r.item.labels.length === 0).map((r) => r.item.number);
+        const defaults = unlabeled.length > 0 ? unlabeled : nextRows.map((r) => r.item.number);
+        return defaults.slice(0, 10);
+      });
+      return nextRows;
+    });
+  }, [owner, repo]);
+
+  useEffect(() => {
+    if (initialRows.length === 0) {
+      rescanRows();
+    }
+    let timer: number | null = null;
+    const observer = new MutationObserver(() => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        rescanRows();
+      }, 300);
+    });
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+    return () => {
+      observer.disconnect();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [initialRows.length, rescanRows]);
 
   useEffect(() => {
     let cancelled = false;
@@ -254,7 +297,12 @@ export const BatchTriageBar: React.FC<BatchTriageBarProps> = ({
           )}
 
           {sortedRows.length === 0 ? (
-            <div className="ip-empty-state">{t(locale, 'batch.empty')}</div>
+            <div className="ip-empty-state">
+              <div>{t(locale, 'batch.empty')}</div>
+              <button type="button" className="ip-btn ip-btn--sm" onClick={rescanRows}>
+                {t(locale, 'batch.refresh')}
+              </button>
+            </div>
           ) : (
             sortedRows.map(({ item }) => {
               const checked = selectedNumbers.includes(item.number);

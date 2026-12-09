@@ -471,6 +471,28 @@ describe('PopupApp', () => {
     expect(await screen.findByText('Local (No key)')).toBeTruthy();
     expect(screen.queryByText('Not configured')).toBeNull();
   });
+
+  it('recognizes GitHub /issues list page in popup current tab status', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_SETTINGS') {
+        return { ok: true, settings: { ...DEFAULT_SETTINGS, uiLocale: 'zh-CN' } };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0 };
+      }
+      return { ok: true };
+    });
+    vi.mocked(chrome.tabs.query).mockResolvedValueOnce([
+      { url: 'https://github.com/rainnn-w/fif-changeScore/issues' } as chrome.tabs.Tab,
+    ]);
+
+    render(<PopupApp />);
+
+    expect(
+      await screen.findByText('rainnn-w/fif-changeScore（Issue 列表页）'),
+    ).toBeTruthy();
+  });
 });
 
 describe('OptionsApp', () => {
