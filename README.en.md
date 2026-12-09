@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | **English**
 
-> A pure-local Chrome Manifest V3 browser extension designed from a **repository maintainer's perspective** to deliver zero-context-switch, evidence-backed, human-in-the-loop Issue triage directly inside GitHub Issue pages.
+> A pure-local Chrome Manifest V3 browser extension designed from a **repository maintainer's perspective** covering both GitHub **Issue detail pages** and **`/issues` list views**, delivering zero-context-switch, evidence-backed, human-in-the-loop AI triage, release regression checks, and reply drafting.
 
 ---
 
@@ -22,6 +22,11 @@ Supports 6 quick maintainer reply intents plus one-line custom AI rewrites, inse
 Streams each round of parallel repository tool calls (`search_issues_and_prs`, `search_code`, `read_repo_file`) with arguments, results, latency, and cumulative token usage:
 
 ![IssuePilot Agent Trace](./docs/screenshot-trace.png)
+
+### 4. Issues List Batch Pre-Triage
+Runs low-cost single-turn screening on `/issues` list pages with multi-select / unlabeled-only controls, injecting inline priority (`P0/P1`), duplicate (`#N`), and missing-repro badges directly onto GitHub list rows:
+
+![IssuePilot Batch Pre-Triage](./docs/screenshot-batch.png)
 
 ---
 
@@ -45,12 +50,12 @@ Triaging issues is rarely about "summarizing a paragraph." The real bottlenecks 
 
 ## Core Features
 
-### 1. Native GitHub Page Integration, Batch Pre-Triage & SPA Support
-- Activates cleanly on both **Issue detail pages** (`/{owner}/{repo}/issues/{number}`) and **Issues list pages** (`/{owner}/{repo}/issues`), never interfering with `/pull/*`.
-- On issue detail pages, injects a native-styled **Triage Copilot** button into GitHub's issue header action bar (supporting both 2025+ GitHub React `PageHeader` `PH_Actions` and classic DOM, with a floating fallback), toggles a 420px right-hand drawer via click or `Alt+Shift+T`, and provides a one-click `中/EN` switcher in the header that translates both UI chrome and loaded triage reports.
-- On `/issues` list pages, mounts a **Batch Pre-Triage** panel supporting multi-select / unlabeled-only selection and low-cost single-turn screening, injecting inline priority (`P0/P1`), duplicate (`#N`), and missing-repro badges directly onto GitHub list rows.
-- **Shadow DOM** style isolation with automatic GitHub light/dark theme synchronization (`MutationObserver` + `prefers-color-scheme`).
-- Multi-layer SPA route detection (`turbo:load`, `popstate`, `Navigation` API, and `MutationObserver` URL fallback) to handle GitHub navigation reliably across Chrome's Isolated World boundary.
+### 1. Native GitHub Page Integration, Resizable Drawers, Batch Pre-Triage & SPA Support
+- Activates cleanly on both **Issue detail pages** (`/{owner}/{repo}/issues/{number}`) and **Issues list pages** (`/{owner}/{repo}/issues`), never interfering with `/pull/*`; the toolbar Popup recognizes both page types.
+- **Self-healing native header trigger**: Injects a native-styled **Triage Copilot** button into GitHub's issue header action bar (supporting both 2025+ GitHub React `PageHeader` `PH_Actions` and classic DOM, with a floating fallback) backed by a `MutationObserver` that automatically re-attaches the trigger if GitHub React hydration removes foreign child nodes. Supports `Alt+Shift+T`.
+- **Drag-to-resize & one-click `中/EN` live translation**: Both drawers feature a left-edge resize handle (`320px–860px`, persisted width, double-click to reset to `420px`) and a top-right `中/EN` switcher that flips UI language and seamlessly translates loaded triage reports in place (caching both locales in memory for instant switch-back).
+- **Batch Pre-Triage on `/issues`**: Supports Select All / Unlabeled Only / Clear and runs a single low-cost screening call to inject inline priority (`P0/P1`), duplicate (`#N`), and missing-repro badges onto GitHub list rows, sorted by priority.
+- **Shadow DOM isolation & multi-layer SPA routing**: Syncs GitHub light/dark themes automatically and combines `turbo:load`, `popstate`, `Navigation` API, and `MutationObserver` URL checks across Chrome's Isolated World boundary.
 
 ### 2. Bounded 3-Tool Agentic Triage Engine
 Instead of maintaining heavy offline vector indices, the background Service Worker runs a lightweight tool-use loop (capped at **4 tool rounds** + a forced tool-free final synthesis turn), with `Promise.all` parallel same-round tool execution, `AbortController` cancellation, and immediate early stop on GitHub API rate limits:
@@ -70,7 +75,7 @@ Instead of maintaining heavy offline vector indices, the background Service Work
   - Similar Issues / PRs and Code Pointers with clickable, repo-scoped GitHub links.
   - Label suggestions strictly filtered against real repository labels (zero hallucinated labels, excluding already-applied labels) with one-click incremental apply or PAT-free fallback (copy label names + focus native Labels picker).
 - **Reply Studio**:
-  - Editable Markdown draft with one-click intent switching (`ask_repro`, `mark_duplicate`, `confirm_bug`, `redirect_discussion`, `decline_politely`, `investigate_hint`) and custom one-line rewrite instructions.
+  - Auto-expanding editable Markdown textarea (`clamp(280px, 46vh, 520px)` baseline, grows with content up to `600px` with manual vertical resize) with one-click intent switching (`ask_repro`, `mark_duplicate`, `confirm_bug`, `redirect_discussion`, `decline_politely`, `investigate_hint`) and custom one-line rewrite instructions.
   - Inserts into GitHub's native comment box using the native `HTMLTextAreaElement.prototype.value` setter + `input`/`change` event dispatch (compatible with React controlled textareas).
 - **Agent Trace**:
   - Real-time execution timeline streamed over `chrome.runtime.Port`, showing every tool call, status (`running` / `success` / `degraded` / `error`), latency, and cumulative token usage.
@@ -86,19 +91,19 @@ Instead of maintaining heavy offline vector indices, the background Service Work
 ## Architecture
 
 ```text
-GitHub Issue Page (Content Script · Isolated World)
- ├── DOM Context Extractor (Issue metadata + smart 5+10 comment truncation)
- ├── Shadow DOM UI (HeaderTrigger + DrawerApp: Report / Reply / Trace / Playbook)
- └── Native DOM Bridges (Comment box setter, native Labels picker focus)
+GitHub Issue Detail & List Pages (Content Script · Isolated World)
+ ├── DOM Context Extractor (Issue metadata + 5+10 comment truncation / list row parser & inline badges)
+ ├── Shadow DOM UI (Resizable DrawerApp: Report / Reply / Trace / Playbook; BatchTriageBar on /issues)
+ └── Native DOM Bridges (Self-healing trigger mount, controlled comment box setter, native Labels picker)
         │
-        │  chrome.runtime.Port (streaming status & Agent Trace)
-        │  chrome.runtime.sendMessage (minimal-privilege config, label apply, open options)
+        │  chrome.runtime.Port (streaming status, Agent Trace, live report translation)
+        │  chrome.runtime.sendMessage (minimal-privilege config, batch triage, playbook bootstrap, labels, open options)
         ▼
 Background Service Worker (MV3)
- ├── Agent Engine (<=4 tool rounds, parallel tool calls, early rate-limit exit, AbortController)
+ ├── Agent Engine (<=4 parallel tool rounds, early rate-limit exit, batch pre-triage, playbook bootstrap, translator)
  ├── LLM Adapters (OpenAI-compatible / Anthropic / Gemini + balanced-brace JSON extractor)
- ├── GitHub Client (host-locked to api.github.com, PAT redaction, rate-limit tracking)
- └── Storage Layer (chrome.storage.local: settings, Repo Playbooks, LRU cache, label TTL cache)
+ ├── GitHub Client (host-locked to api.github.com, PAT redaction, releases/PRs & governance docs fetcher)
+ └── Storage Layer (chrome.storage.local: settings, Repo Playbooks, LRU cache, 6h label & release/PR caches)
 ```
 
 ### Security & Privacy Design
@@ -125,7 +130,7 @@ npm run build
 1. Open `chrome://extensions/` and enable **Developer mode**.
 2. Click **Load unpacked** and select the generated `dist/` directory.
 3. Click the **IssuePilot** extension icon → **Open Settings** to configure your LLM provider (or local Ollama endpoint) and optional GitHub Fine-grained PAT (`Contents: Read-only`, `Issues: Read and write`).
-4. Navigate to any GitHub Issue page (`https://github.com/{owner}/{repo}/issues/{number}`) and click **Triage Copilot** (or press `Alt+Shift+T`).
+4. Navigate to any GitHub Issue detail page (`/{owner}/{repo}/issues/{number}`) and click **Triage Copilot** (or press `Alt+Shift+T`) for deep analysis, or open a repository's `/issues` list page and click **Batch Pre-Triage** in the bottom-right corner for quick screening.
 
 ---
 
@@ -133,19 +138,20 @@ npm run build
 
 ```text
 ├── .github/workflows/      # GitHub Actions CI (typecheck / test / build)
+├── docs/                   # Live GitHub screenshots
 ├── public/                 # MV3 manifest.json & extension icons
 ├── scripts/                # Multi-entry Vite MV3 build & PNG icon generator
 ├── src/
 │   ├── shared/             # Frozen types, message contracts, constants, i18n, hash
-│   ├── storage/            # Settings, Repo Playbooks, LRU cache, label TTL cache
-│   ├── github/             # GitHub API client, 3 agent tools, label actions
+│   ├── storage/            # Settings, Repo Playbooks, LRU cache, label & release/PR caches
+│   ├── github/             # GitHub API client, 3 agent tools, releases/PRs & docs fetchers
 │   ├── llm/                # OpenAI/Anthropic/Gemini providers & JSON normalizer
-│   ├── agent/              # Bounded triage loop, prompts, reply rewriter
+│   ├── agent/              # Deep triage loop, batch pre-triage, playbook bootstrap, rewriter & translator
 │   ├── background/         # MV3 Service Worker, Port stream & message router
-│   ├── content/            # GitHub DOM integration, Shadow DOM mount & Drawer UI
-│   ├── options/            # Extension settings & Playbook management page
-│   └── popup/              # Toolbar quick-status popup
-├── tests/                  # Vitest + jsdom + React Testing Library test suite
+│   ├── content/            # GitHub DOM integration, self-healing mount, resizable drawers & batch UI
+│   ├── options/            # Extension settings (floating toast notifications) & Playbook management
+│   └── popup/              # Toolbar quick-status popup (recognizes issue detail & list views)
+├── tests/                  # Vitest + jsdom + React Testing Library test suite (75 tests)
 ├── PRD.md                  # Product Requirements Document (Chinese)
 └── LICENSE                 # MIT License
 ```

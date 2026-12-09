@@ -2,7 +2,7 @@
 
 **简体中文** | [English](./README.en.md)
 
-> 一款站在**仓库维护者（Maintainer）视角**设计的纯本地 Chrome Manifest V3 浏览器插件：在 GitHub Issue 详情页提供**零跳转、证据驱动、人机安全协同**的 AI 研判与回复副驾。
+> 一款站在**仓库维护者（Maintainer）视角**设计的纯本地 Chrome Manifest V3 浏览器插件：同时覆盖 GitHub **Issue 详情页**与 **`/issues` 列表页**，提供**零跳转、证据驱动、人机安全协同**的 AI 分诊、版本回归检测与回复副驾。
 
 ---
 
@@ -22,6 +22,11 @@
 流式展示 Agent 每轮并发工具调用（`search_issues_and_prs`、`search_code`、`read_repo_file`）的执行参数、结果、耗时与 Token 消耗：
 
 ![IssuePilot 检索轨迹](./docs/screenshot-trace.png)
+
+### 4. `/issues` 列表页批量预分诊（Batch Pre-Triage）
+在仓库 Issue 列表页提供低成本单轮初筛，支持「全选 / 仅选无标签 / 清空」，直接在 GitHub 列表行内标注 `P0/P1 高优`、`疑似重复 #N`、`缺复现信息` 徽章并按优先级排序：
+
+![IssuePilot 列表页批量预分诊](./docs/screenshot-batch.png)
 
 ---
 
@@ -45,12 +50,12 @@
 
 ## 核心功能
 
-### 1. 原生页面嵌入与 GitHub SPA 适配
-- 同时适配 **Issue 详情页**（`/{owner}/{repo}/issues/{number}`）与 **Issue 列表页**（`/{owner}/{repo}/issues`），不误触 `/pull/*`。
-- 在 Issue 详情页顶部操作区原生嵌入 **Triage Copilot** 按钮（兼容新版 GitHub React `PageHeader` `PH_Actions` 与旧版 DOM，失败时自动退回悬浮按钮），支持快捷键 `Alt+Shift+T` 开关 420px 右侧抽屉，并支持抽屉右上角一键 `中/EN` 切换界面与分析结果语言。
-- 在 `/issues` 列表页提供**批量预分诊（Batch Pre-Triage）**抽屉：支持全选 / 仅选无标签 Issue，用低成本单轮模型快速初筛，自动在列表行内标注 `P0/P1 高优`、`疑似重复 #N`、`缺复现信息` 徽章并按优先级排序。
-- 基于 **Shadow DOM** 实现样式隔离，并通过 `MutationObserver` + `prefers-color-scheme` 自动同步 GitHub 亮/暗主题。
-- 组合监听 `turbo:load`、`popstate`、`Navigation` API 与 `MutationObserver` URL 变化，跨 Chrome Isolated World 可靠感知 GitHub SPA 路由切换。
+### 1. 原生页面嵌入、拖拽交互与 GitHub SPA 适配
+- 同时适配 **Issue 详情页**（`/{owner}/{repo}/issues/{number}`）与 **Issue 列表页**（`/{owner}/{repo}/issues`），不误触 `/pull/*`；工具栏 Popup 弹窗同步识别详情页与列表页状态。
+- **详情页原生入口与自愈挂载**：在顶部操作区原生嵌入 **Triage 建议** 按钮（兼容新版 GitHub React `PageHeader` `PH_Actions` 与旧版 DOM，失败自动回退悬浮按钮），内置 `MutationObserver` 自愈监听防止 GitHub React Hydration 重渲染摘除入口按钮；支持快捷键 `Alt+Shift+T`。
+- **可拖拽调整宽度 + 一键中英切换**：详情页与列表页抽屉左边缘均支持平滑拖拽调整宽度（`320px–860px`，记住偏好，双击恢复默认 `420px`）；右上角一键 `中/EN` 切换界面语言，并自动将当前已生成的分析报告无损实时翻译切换（内存缓存双语结果，再次切回秒开）。
+- **列表页批量预分诊（Batch Pre-Triage）**：支持全选 / 仅选无标签 Issue，用低成本单轮模型快速初筛，自动在 GitHub 列表行内插入 `P0/P1 高优`、`疑似重复 #N`、`缺复现信息` 徽章并按优先级排序。
+- **Shadow DOM 样式隔离 + SPA 路由监听**：自动同步 GitHub 亮/暗主题；组合监听 `turbo:load`、`popstate`、`Navigation` API 与 `MutationObserver` URL 变化，跨 Chrome Isolated World 稳定感知 SPA 切换。
 
 ### 2. 受控 3 工具 Agentic 研判引擎
 采用轻量化在线 Tool-use 循环（零本地向量索引冷启动），硬上限 **4 轮工具调用** + 第 5 步禁用工具强制综合输出；同轮多个工具调用使用 `Promise.all` 并发执行，支持 `AbortController` 随时取消，命中限流时提前止损直达综合输出：
@@ -70,7 +75,7 @@
   - 相似 Issue/PR 与代码定位假设：链接经过当前仓库域名+路径双层校验。
   - 标签建议：严格过滤为仓库真实存在且未贴的 Labels（零幻觉标签）；支持一键增量应用，无 PAT 或权限不足时降级为「复制标签名 + 聚焦原生 Labels 选择器」。
 - **回复工坊（Reply Studio）**：
-  - 可编辑 Markdown 草稿，支持 6 种常用意图一键改写（追问复现、标记重复、确认 Bug、转 Discussions、礼貌拒绝、排查建议）及一句话自定义改写。
+  - 自适应高度 Markdown 编辑器（默认更高且随内容自动撑高，支持手动拖拽缩放），支持 6 种常用意图一键改写（追问复现、标记重复、确认 Bug、转 Discussions、礼貌拒绝、排查建议）及一句话自定义改写。
   - 通过 `HTMLTextAreaElement.prototype.value` 原生 setter + `input`/`change` 事件写入 GitHub 评论框（兼容 React 受控输入），并保留已有草稿防误覆盖。
 - **检索轨迹（Agent Trace）**：
   - 通过 `chrome.runtime.Port` 实时流式展示每步工具调用、状态（`running` / `success` / `degraded` / `error`）、耗时与累计 Token 消耗。
@@ -86,19 +91,19 @@
 ## 系统架构
 
 ```text
-GitHub Issue 页面 (Content Script · Isolated World)
- ├── DOM 上下文采集（Issue 元数据 + 评论前 5 后 10 智能截断）
- ├── Shadow DOM UI（HeaderTrigger + DrawerApp：Report / Reply / Trace / Playbook）
- └── 原生 DOM 桥接（受控评论框写入、原生 Labels 面板聚焦）
+GitHub Issue 详情页 & 列表页 (Content Script · Isolated World)
+ ├── DOM 上下文采集（Issue 详情 + 评论前 5 后 10 截断 / 列表项解析与行内徽章注入）
+ ├── Shadow DOM UI（可拖拽 DrawerApp：Report / Reply / Trace / Playbook；列表页 BatchTriageBar）
+ └── 原生 DOM 桥接（React 自愈入口挂载、受控评论框写入、原生 Labels 面板聚焦）
         │
-        │  chrome.runtime.Port（流式状态与 Agent Trace 推送）
-        │  chrome.runtime.sendMessage（最小权限配置读取、贴标签、打开设置页）
+        │  chrome.runtime.Port（流式状态、Agent Trace、实时报告双语翻译）
+        │  chrome.runtime.sendMessage（最小权限配置、批量预分诊、Playbook 自动生成、贴标签、打开设置）
         ▼
 Background Service Worker (MV3)
- ├── Agent 引擎（<=4 轮工具调用、同轮并发、限流提前收敛、AbortController）
+ ├── Agent 引擎（<=4 轮并发工具调用、限流提前收敛、批量单轮预分诊、Playbook 冷启动、双语翻译）
  ├── LLM 适配层（OpenAI 兼容 / Anthropic / Gemini + 括号配对 JSON 提取）
- ├── GitHub 客户端（锁死 api.github.com、PAT 脱敏、RateLimit 解析）
- └── 本地存储层（chrome.storage.local：设置、Playbook、LRU 缓存、标签 TTL 缓存）
+ ├── GitHub 客户端（锁死 api.github.com、PAT 脱敏、Releases/PR 与治理文档抓取）
+ └── 本地存储层（chrome.storage.local：设置、Playbook、LRU 缓存、Labels 与 Releases/PR 6h 缓存）
 ```
 
 ### 安全与隐私设计
@@ -125,7 +130,7 @@ npm run build
 1. 打开 `chrome://extensions/` 并开启右上角 **开发者模式（Developer mode）**。
 2. 点击 **加载已解压的扩展程序（Load unpacked）**，选择构建生成的 `dist/` 目录。
 3. 点击工具栏的 **IssuePilot** 图标 → **打开设置**，配置 LLM 接口（或本地 Ollama）以及可选的 GitHub Fine-grained PAT（最小权限：`Contents: Read-only`、`Issues: Read and write`）。
-4. 打开任意 GitHub Issue 详情页（`https://github.com/{owner}/{repo}/issues/{number}`），点击顶部 **Triage Copilot** 按钮或按 `Alt+Shift+T` 即可开始分析。
+4. 打开任意 GitHub Issue 详情页（`/{owner}/{repo}/issues/{number}`）点击顶部 **Triage 建议**（或按 `Alt+Shift+T`）进行深度研判；或打开仓库 Issue 列表页（`/{owner}/{repo}/issues`）点击右下角 **批量预分诊** 进行快速初筛。
 
 ---
 
@@ -133,19 +138,20 @@ npm run build
 
 ```text
 ├── .github/workflows/      # GitHub Actions CI（typecheck / test / build）
+├── docs/                   # 真实 GitHub 页面实测截图
 ├── public/                 # MV3 manifest.json 与扩展图标
 ├── scripts/                # Vite MV3 多入口构建脚本与图标生成脚本
 ├── src/
 │   ├── shared/             # 共享类型、消息协议、常量、i18n、hash
-│   ├── storage/            # 设置持久化、Repo Playbook、LRU 缓存与标签缓存
-│   ├── github/             # GitHub API 客户端、3 个 Agent 工具与标签操作
+│   ├── storage/            # 设置持久化、Repo Playbook、LRU 缓存与仓库元数据缓存
+│   ├── github/             # GitHub API 客户端、3 个 Agent 工具、Releases/PR 与文档抓取
 │   ├── llm/                # OpenAI / Anthropic / Gemini 适配器与 JSON 归一化
-│   ├── agent/              # 受控 Agent 循环、Prompt 构建与回复改写器
+│   ├── agent/              # 深度研判循环、批量预分诊、Playbook 冷启动、回复改写与报告翻译
 │   ├── background/         # MV3 Service Worker、Port 长连接与消息路由
-│   ├── content/            # GitHub DOM 适配、Shadow DOM 挂载与抽屉 UI
-│   ├── options/            # 扩展设置页与 Playbook 管理
-│   └── popup/              # 工具栏状态弹窗
-├── tests/                  # Vitest + jsdom + React Testing Library 单元测试
+│   ├── content/            # GitHub DOM 适配、自愈挂载、可拖拽抽屉与列表批量预分诊 UI
+│   ├── options/            # 扩展设置页（悬浮 Toast 提醒）与 Playbook 管理
+│   └── popup/              # 工具栏状态弹窗（支持详情页与列表页识别）
+├── tests/                  # Vitest + jsdom + React Testing Library 单元测试（75 条用例）
 ├── PRD.md                  # 产品需求文档
 └── LICENSE                 # MIT 许可证
 ```
