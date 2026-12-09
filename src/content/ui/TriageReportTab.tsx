@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { buildAiFixPrompt } from '../../agent/coding-prompt';
 import { t, type I18nKey } from '../../shared/i18n';
 import type { RuntimeResponse } from '../../shared/messages';
-import type { ApplyLabelsResult, TriageReport, UILocale } from '../../shared/types';
+import type {
+  ApplyLabelsResult,
+  IssueContext,
+  RepoPlaybook,
+  TriageReport,
+  UILocale,
+} from '../../shared/types';
 import { focusNativeLabelsPicker } from '../github-dom';
 
 export interface TriageReportTabProps {
@@ -9,7 +16,10 @@ export interface TriageReportTabProps {
   owner: string;
   repo: string;
   issueNumber: number;
+  issue?: IssueContext;
+  playbook?: RepoPlaybook | null;
   report: TriageReport;
+  onOpenPromptTab?: () => void;
 }
 
 export function isSafeGitHubUrl(url: string, owner?: string, repo?: string): boolean {
@@ -49,7 +59,10 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
   owner,
   repo,
   issueNumber,
+  issue,
+  playbook,
   report,
+  onOpenPromptTab,
 }) => {
   const [selectedLabels, setSelectedLabels] = useState<string[]>(() =>
     report.suggestedLabels.map((l) => l.name),
@@ -57,6 +70,42 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState<ApplyLabelsResult | null>(null);
   const [copiedLabels, setCopiedLabels] = useState(false);
+  const [copiedFixPrompt, setCopiedFixPrompt] = useState(false);
+
+  const handleCopyFixPrompt = async () => {
+    const fallbackIssue: IssueContext = issue ?? {
+      owner,
+      repo,
+      issueNumber,
+      url: `https://github.com/${owner}/${repo}/issues/${issueNumber}`,
+      title: `Issue #${issueNumber}`,
+      body: '',
+      state: 'open',
+      author: 'unknown',
+      authorAssociation: '',
+      createdAt: '',
+      updatedAt: '',
+      existingLabels: [],
+      repoLabels: [],
+      comments: [],
+      totalCommentCount: 0,
+      commentsTruncated: false,
+    };
+    const prompt = buildAiFixPrompt({
+      issue: fallbackIssue,
+      report,
+      playbook,
+      locale,
+      mode: 'fix_and_test',
+    });
+    try {
+      await navigator.clipboard?.writeText(prompt);
+      setCopiedFixPrompt(true);
+      setTimeout(() => setCopiedFixPrompt(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
 
   useEffect(() => {
     setSelectedLabels(report.suggestedLabels.map((l) => l.name));
@@ -147,6 +196,25 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
         <div>{report.verdict.summary}</div>
         <div className="ip-muted">
           <strong>{t(locale, 'report.action')}:</strong> {report.verdict.recommendedAction}
+        </div>
+        <div className="ip-row" style={{ marginTop: '2px' }}>
+          <button
+            type="button"
+            className="ip-btn ip-btn--sm"
+            onClick={handleCopyFixPrompt}
+            data-testid="quick-copy-fix-prompt"
+          >
+            {copiedFixPrompt ? t(locale, 'report.copiedFixPrompt') : t(locale, 'report.copyFixPrompt')}
+          </button>
+          {onOpenPromptTab && (
+            <button
+              type="button"
+              className="ip-btn ip-btn--sm"
+              onClick={onOpenPromptTab}
+            >
+              {t(locale, 'tab.prompt')} →
+            </button>
+          )}
         </div>
       </section>
 

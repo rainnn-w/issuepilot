@@ -66,7 +66,7 @@ Instead of maintaining heavy offline vector indices, the background Service Work
 | `search_code` | Locate symbols, error strings, and relevant modules | Gracefully degrades with a structured `degraded` notice when no GitHub PAT is set |
 | `read_repo_file` | Read up to 200 lines / 8,000 chars of repository source | Rejects path traversal (`..`, `%2e%2e`, `\`, `\0`, leading `/`); UTF-8 Base64 decoding |
 
-### 3. Three-Tab Maintainer Drawer
+### 3. Four-Tab Maintainer Drawer (Report / Reply / AI Prompt / Trace)
 - **Triage Report**:
   - Verdict card (`category`, `priority` P0–P3, `confidence`, `recommendedAction`, `summary`).
   - Long-thread TL;DR (`progress`, `consensus`, `blockers`, `waitingOn`) for multi-comment discussions.
@@ -77,6 +77,9 @@ Instead of maintaining heavy offline vector indices, the background Service Work
 - **Reply Studio**:
   - Auto-expanding editable Markdown textarea (`clamp(280px, 46vh, 520px)` baseline, grows with content up to `600px` with manual vertical resize) with one-click intent switching (`ask_repro`, `mark_duplicate`, `confirm_bug`, `redirect_discussion`, `decline_politely`, `investigate_hint`) and custom one-line rewrite instructions.
   - Inserts into GitHub's native comment box using the native `HTMLTextAreaElement.prototype.value` setter + `input`/`change` event dispatch (compatible with React controlled textareas).
+- **AI Prompt**:
+  - Deterministically assembles (zero extra tokens/latency) a structured coding-agent prompt ready to paste into Claude Code, Cursor, Codex, or Antigravity — complete with issue context, code pointers, related issues/PRs, regression clues, Repo Playbook rules, and a fix + regression-test verification checklist.
+  - Supports 3 one-click modes (`Fix + Tests & Verify`, `Investigate Only`, `Repro Test Only`), follows the top-right `中/EN` toggle, and includes a 1-click **"Copy AI Fix Prompt"** shortcut directly in the Triage Verdict card.
 - **Agent Trace**:
   - Real-time execution timeline streamed over `chrome.runtime.Port`, showing every tool call, status (`running` / `success` / `degraded` / `error`), latency, and cumulative token usage.
 
@@ -151,7 +154,7 @@ npm run build
 │   ├── content/            # GitHub DOM integration, self-healing mount, resizable drawers & batch UI
 │   ├── options/            # Extension settings (floating toast notifications) & Playbook management
 │   └── popup/              # Toolbar quick-status popup (recognizes issue detail & list views)
-├── tests/                  # Vitest + jsdom + React Testing Library test suite (75 tests)
+├── tests/                  # Vitest + jsdom + React Testing Library test suite (77 tests)
 ├── PRD.md                  # Product Requirements Document (Chinese)
 └── LICENSE                 # MIT License
 ```

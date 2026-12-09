@@ -20,6 +20,7 @@ vi.mock('../src/github', () => ({
 
 import {
   bootstrapRepoPlaybook,
+  buildAiFixPrompt,
   rewriteReply,
   runBatchPreTriage,
   runTriageAgent,
@@ -532,5 +533,75 @@ describe('runBatchPreTriage', () => {
     expect(results[0].flags).toContain('possible_duplicate');
     expect(results[0].flags).toContain('missing_repro');
     expect(results[1].number).toBe(12);
+  });
+});
+
+describe('buildAiFixPrompt', () => {
+  it('assembles a structured Chinese and English coding-agent prompt with code pointers and test checklist', () => {
+    const report = {
+      verdict: {
+        category: 'bug' as const,
+        priority: 'P1' as const,
+        confidence: 'high' as const,
+        recommendedAction: 'Fix upload buffer',
+        summary: 'Large upload triggers crash in save_upload.',
+      },
+      threadSummary: null,
+      completeness: { provided: ['Symptom'], missing: ['File size'] },
+      regressionCheck: null,
+      similarIssues: [
+        {
+          number: 7,
+          title: 'Crash uploading large files',
+          state: 'open' as const,
+          isPullRequest: false,
+          url: 'https://github.com/acme/widget/issues/7',
+          reason: 'Duplicate symptom',
+        },
+      ],
+      codePointers: [
+        {
+          path: 'app/upload.py',
+          lineRange: 'L3-L13',
+          url: 'https://github.com/acme/widget/blob/main/app/upload.py#L3-L13',
+          hypothesis: 'Buffers entire file before MAX_BYTES check',
+        },
+      ],
+      suggestedLabels: [],
+      replyDraft: '',
+      replyIntent: 'confirm_bug' as const,
+      trace: [],
+      tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      generatedAt: '2026-01-01T00:00:00Z',
+      model: 'gpt-4.1-mini',
+    };
+
+    const zhPrompt = buildAiFixPrompt({
+      issue: makeIssue(),
+      report,
+      playbook: {
+        repoFullName: 'acme/widget',
+        rules: '所有修复必须附带回归测试',
+        autoAnalyze: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      locale: 'zh-CN',
+      mode: 'fix_and_test',
+    });
+
+    expect(zhPrompt).toContain('app/upload.py:L3-L13');
+    expect(zhPrompt).toContain('#7');
+    expect(zhPrompt).toContain('所有修复必须附带回归测试');
+    expect(zhPrompt).toContain('补充测试');
+
+    const enInvestigate = buildAiFixPrompt({
+      issue: makeIssue(),
+      report,
+      locale: 'en-US',
+      mode: 'investigate_only',
+    });
+
+    expect(enInvestigate).toContain('do not edit files yet');
+    expect(enInvestigate).toContain('app/upload.py:L3-L13');
   });
 });

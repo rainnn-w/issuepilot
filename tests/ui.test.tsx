@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BatchTriageBar } from '../src/content/ui/BatchTriageBar';
 import { DrawerApp } from '../src/content/ui/DrawerApp';
 import { PlaybookModal } from '../src/content/ui/PlaybookModal';
+import { PromptStudioTab } from '../src/content/ui/PromptStudioTab';
 import { ReplyStudioTab } from '../src/content/ui/ReplyStudioTab';
 import { TriageReportTab } from '../src/content/ui/TriageReportTab';
 import { OptionsApp } from '../src/options/OptionsApp';
@@ -695,5 +696,33 @@ describe('PlaybookModal & BatchTriageBar', () => {
 
     expect(await screen.findByText('Upload crash missing repro steps')).toBeTruthy();
     expect(document.querySelectorAll('[data-issuepilot-batch-badge="true"]')).toHaveLength(1);
+  });
+
+  it('switches PromptStudioTab modes and copies generated AI fix prompt to clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      <PromptStudioTab
+        locale="zh-CN"
+        issue={mockIssue}
+        report={mockReport}
+      />,
+    );
+
+    const textarea = screen.getByTestId('ai-fix-prompt-textarea') as HTMLTextAreaElement;
+    expect(textarea.value).toContain('src/submit.ts:10-20');
+    expect(textarea.value).toContain('补充测试');
+
+    fireEvent.click(screen.getByTestId('prompt-mode-investigate_only'));
+    expect(textarea.value).toContain('先不要修改代码');
+
+    fireEvent.click(screen.getByTestId('copy-ai-prompt-btn'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('src/submit.ts:10-20'));
+    });
   });
 });

@@ -17,12 +17,13 @@ import type {
 } from '../../shared/types';
 import type { TriggerStatus } from './HeaderTrigger';
 import { PlaybookModal } from './PlaybookModal';
+import { PromptStudioTab } from './PromptStudioTab';
 import { ReplyStudioTab } from './ReplyStudioTab';
 import { TraceTab } from './TraceTab';
 import { TriageReportTab } from './TriageReportTab';
 import { useDrawerResize } from './useDrawerResize';
 
-export type DrawerTab = 'report' | 'reply' | 'trace';
+export type DrawerTab = 'report' | 'reply' | 'prompt' | 'trace';
 
 export interface DrawerAppProps {
   issue: IssueContext;
@@ -572,6 +573,15 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'prompt'}
+          className={`ip-tab${activeTab === 'prompt' ? ' ip-tab--active' : ''}`}
+          onClick={() => setActiveTab('prompt')}
+        >
+          {t(locale, 'tab.prompt')}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'trace'}
           className={`ip-tab${activeTab === 'trace' ? ' ip-tab--active' : ''}`}
           onClick={() => setActiveTab('trace')}
@@ -609,7 +619,10 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
                 owner={issue.owner}
                 repo={issue.repo}
                 issueNumber={issue.issueNumber}
+                issue={issue}
+                playbook={playbook}
                 report={report}
+                onOpenPromptTab={() => setActiveTab('prompt')}
               />
             ) : (
               <div className="ip-empty-state">
@@ -638,6 +651,21 @@ export const DrawerApp: React.FC<DrawerAppProps> = ({
                 isRewriting={isRewriting}
                 rewriteError={rewriteError}
                 onRewrite={handleRewriteReply}
+              />
+            ) : (
+              <div className="ip-empty-state">{t(locale, 'status.idle')}</div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'prompt' && (
+          <>
+            {report ? (
+              <PromptStudioTab
+                locale={locale}
+                issue={issue}
+                report={report}
+                playbook={playbook}
               />
             ) : (
               <div className="ip-empty-state">{t(locale, 'status.idle')}</div>

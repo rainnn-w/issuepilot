@@ -66,7 +66,7 @@
 | `search_code` | 搜索报错字符串、符号与关键模块 | 无 PAT 时返回结构化 `degraded` 提示而非报错 |
 | `read_repo_file` | 读取仓库源码片段（最多 200 行 / 8,000 字符） | 防路径穿越（拦截 `..`、`%2e%2e`、`\`、`\0`、前导 `/`），UTF-8 Base64 解码 |
 
-### 3. 三标签页抽屉（Report / Reply / Trace）
+### 3. 四标签页抽屉（研判报告 / 回复工坊 / AI 提示词 / 检索轨迹）
 - **研判报告（Triage Report）**：
   - 研判结论卡：`category`、`priority`（P0–P3）、`confidence`、`recommendedAction`、`summary`。
   - 长讨论摘要（Thread TL;DR）：进展、共识、阻塞点与 `waitingOn` 状态。
@@ -77,6 +77,9 @@
 - **回复工坊（Reply Studio）**：
   - 自适应高度 Markdown 编辑器（默认更高且随内容自动撑高，支持手动拖拽缩放），支持 6 种常用意图一键改写（追问复现、标记重复、确认 Bug、转 Discussions、礼貌拒绝、排查建议）及一句话自定义改写。
   - 通过 `HTMLTextAreaElement.prototype.value` 原生 setter + `input`/`change` 事件写入 GitHub 评论框（兼容 React 受控输入），并保留已有草稿防误覆盖。
+- **AI 提示词（AI Prompt）**：
+  - 基于本次研判结论、源码定位假设、关联 Issue/PR、版本回归线索与 Repo Playbook，**零额外 Token 即时拼装**可直接复制给 Claude Code / Cursor / Codex / Antigravity 的结构化解决提示词。
+  - 支持 3 种工作模式一键切换（`修复 + 补测验证` / `仅排查根因` / `仅写复现测试`），随右上角 `中/EN` 实时切换语言，并在研判结论卡提供「复制 AI 修复提示词」快捷入口。
 - **检索轨迹（Agent Trace）**：
   - 通过 `chrome.runtime.Port` 实时流式展示每步工具调用、状态（`running` / `success` / `degraded` / `error`）、耗时与累计 Token 消耗。
 
@@ -151,7 +154,7 @@ npm run build
 │   ├── content/            # GitHub DOM 适配、自愈挂载、可拖拽抽屉与列表批量预分诊 UI
 │   ├── options/            # 扩展设置页（悬浮 Toast 提醒）与 Playbook 管理
 │   └── popup/              # 工具栏状态弹窗（支持详情页与列表页识别）
-├── tests/                  # Vitest + jsdom + React Testing Library 单元测试（75 条用例）
+├── tests/                  # Vitest + jsdom + React Testing Library 单元测试（77 条用例）
 ├── PRD.md                  # 产品需求文档
 └── LICENSE                 # MIT 许可证
 ```
