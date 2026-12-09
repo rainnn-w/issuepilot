@@ -1,16 +1,32 @@
 import { MAX_CACHE_ENTRIES, REPO_LABELS_TTL_MS } from '../shared/constants';
-import type { CachedTriageEntry, RepoLabel } from '../shared/types';
+import type {
+  CachedTriageEntry,
+  RecentMergedPrSummary,
+  RepoLabel,
+  RepoReleaseSummary,
+} from '../shared/types';
 
 const TRIAGE_CACHE_KEY = 'issuepilot_triage_cache_v1';
 const REPO_LABELS_CACHE_KEY = 'issuepilot_repo_labels_v1';
+const REPO_ACTIVITY_CACHE_KEY = 'issuepilot_repo_activity_v1';
 
 interface CachedRepoLabelsRecord {
   labels: RepoLabel[];
   cachedAt: number;
 }
 
+export interface CachedRepoActivity {
+  releases: RepoReleaseSummary[];
+  mergedPrs: RecentMergedPrSummary[];
+}
+
+interface CachedRepoActivityRecord extends CachedRepoActivity {
+  cachedAt: number;
+}
+
 type TriageCacheMap = Record<string, CachedTriageEntry>;
 type RepoLabelsCacheMap = Record<string, CachedRepoLabelsRecord>;
+type RepoActivityCacheMap = Record<string, CachedRepoActivityRecord>;
 
 async function loadTriageCacheMap(): Promise<TriageCacheMap> {
   const result = await chrome.storage.local.get(TRIAGE_CACHE_KEY);
@@ -86,7 +102,11 @@ export async function getCacheCount(): Promise<number> {
 }
 
 export async function clearAllCache(): Promise<void> {
-  await chrome.storage.local.remove([TRIAGE_CACHE_KEY, REPO_LABELS_CACHE_KEY]);
+  await chrome.storage.local.remove([
+    TRIAGE_CACHE_KEY,
+    REPO_LABELS_CACHE_KEY,
+    REPO_ACTIVITY_CACHE_KEY,
+  ]);
 }
 
 async function loadRepoLabelsCacheMap(): Promise<RepoLabelsCacheMap> {
@@ -126,4 +146,47 @@ export async function setCachedRepoLabels(
     cachedAt: Date.now(),
   };
   await chrome.storage.local.set({ [REPO_LABELS_CACHE_KEY]: map });
+}
+
+async function loadRepoActivityCacheMap(): Promise<RepoActivityCacheMap> {
+  const result = await chrome.storage.local.get(REPO_ACTIVITY_CACHE_KEY);
+  const raw = result[REPO_ACTIVITY_CACHE_KEY];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  return { ...(raw as RepoActivityCacheMap) };
+}
+
+export async function getCachedRepoActivity(
+  repoFullName: string,
+): Promise<CachedRepoActivity | null> {
+  const map = await loadRepoActivityCacheMap();
+  const record = map[repoFullName];
+  if (!record) {
+    return null;
+  }
+
+  if (Date.now() - record.cachedAt > REPO_LABELS_TTL_MS) {
+    delete map[repoFullName];
+    await chrome.storage.local.set({ [REPO_ACTIVITY_CACHE_KEY]: map });
+    return null;
+  }
+
+  return {
+    releases: record.releases ?? [],
+    mergedPrs: record.mergedPrs ?? [],
+  };
+}
+
+export async function setCachedRepoActivity(
+  repoFullName: string,
+  activity: CachedRepoActivity,
+): Promise<void> {
+  const map = await loadRepoActivityCacheMap();
+  map[repoFullName] = {
+    releases: activity.releases,
+    mergedPrs: activity.mergedPrs,
+    cachedAt: Date.now(),
+  };
+  await chrome.storage.local.set({ [REPO_ACTIVITY_CACHE_KEY]: map });
 }

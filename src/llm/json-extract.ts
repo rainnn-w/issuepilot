@@ -6,6 +6,8 @@ import type {
   IssueContext,
   LabelSuggestion,
   PriorityLevel,
+  RegressionAssessment,
+  RegressionStatus,
   ReplyIntent,
   SimilarIssueItem,
   ThreadSummary,
@@ -315,6 +317,40 @@ function normalizeSuggestedLabels(rawLabels: unknown, issue: IssueContext): Labe
   return result;
 }
 
+const VALID_REGRESSION_STATUSES = new Set<RegressionStatus>([
+  'likely_fixed',
+  'possible_regression',
+  'unclear',
+]);
+
+function normalizeRegressionCheck(
+  rawRegression: unknown,
+  owner: string,
+  repo: string,
+): RegressionAssessment | null {
+  if (!rawRegression || typeof rawRegression !== 'object' || Array.isArray(rawRegression)) {
+    return null;
+  }
+  const r = asRecord(rawRegression);
+  const statusRaw = asString(r.status).toLowerCase() as RegressionStatus;
+  const summary = asString(r.summary);
+  if (!summary) {
+    return null;
+  }
+  const relatedRelease = asString(r.relatedRelease);
+  const prNum = Number(r.relatedPrNumber);
+  const relatedPrNumber = Number.isFinite(prNum) && prNum > 0 ? Math.trunc(prNum) : undefined;
+  const relatedPrUrl = sanitizeRepoGitHubUrl(r.relatedPrUrl, owner, repo);
+
+  return {
+    status: VALID_REGRESSION_STATUSES.has(statusRaw) ? statusRaw : 'unclear',
+    summary,
+    ...(relatedRelease ? { relatedRelease } : {}),
+    ...(relatedPrNumber ? { relatedPrNumber } : {}),
+    ...(relatedPrUrl ? { relatedPrUrl } : {}),
+  };
+}
+
 export function normalizeTriageReport(
   raw: unknown,
   issue: IssueContext,
@@ -329,6 +365,7 @@ export function normalizeTriageReport(
     verdict: normalizeVerdict(root.verdict),
     threadSummary: normalizeThreadSummary(root.threadSummary),
     completeness: normalizeCompleteness(root.completeness),
+    regressionCheck: normalizeRegressionCheck(root.regressionCheck, issue.owner, issue.repo),
     similarIssues: normalizeSimilarIssues(root.similarIssues, issue.owner, issue.repo),
     codePointers: normalizeCodePointers(root.codePointers, issue.owner, issue.repo),
     suggestedLabels: normalizeSuggestedLabels(root.suggestedLabels, issue),

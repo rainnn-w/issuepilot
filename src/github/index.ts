@@ -15,7 +15,14 @@ export type { GitHubToolContext, GitHubToolDefinition } from './tools';
 export {
   fetchRepoLabels,
   fetchIssueSupplement,
+  fetchRepoReleaseAndPrContext,
+  fetchRepoPlaybookSources,
+  fetchOpenIssuesPreviews,
   applyIssueLabels,
   testGitHubConnection,
 } from './actions';
-export type { IssueSupplementResult } from './actions';
+export type {
+  IssueSupplementResult,
+  RepoPlaybookSourceFile,
+  RepoPlaybookSources,
+} from './actions';

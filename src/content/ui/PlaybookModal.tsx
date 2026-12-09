@@ -21,7 +21,41 @@ export const PlaybookModal: React.FC<PlaybookModalProps> = ({
   const [rules, setRules] = useState(initialPlaybook?.rules ?? '');
   const [autoAnalyze, setAutoAnalyze] = useState(initialPlaybook?.autoAnalyze ?? false);
   const [saving, setSaving] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
+  const [bootstrapNotice, setBootstrapNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleBootstrap = async () => {
+    const [owner, repo] = repoFullName.split('/');
+    if (!owner || !repo || bootstrapping) return;
+    setBootstrapping(true);
+    setBootstrapNotice(null);
+    setError(null);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'BOOTSTRAP_PLAYBOOK',
+        owner,
+        repo,
+        locale,
+      })) as RuntimeResponse | undefined;
+      if (res && res.ok && 'rules' in res) {
+        setRules(res.rules);
+        if (res.sourceFiles.length > 0) {
+          setBootstrapNotice(
+            t(locale, 'playbook.bootstrappedFrom', { files: res.sourceFiles.join(', ') }),
+          );
+        } else {
+          setBootstrapNotice(t(locale, 'playbook.bootstrappedFallback'));
+        }
+      } else {
+        setError(res && !res.ok ? res.error : 'Failed to auto-generate playbook.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to auto-generate playbook.');
+    } finally {
+      setBootstrapping(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,9 +92,25 @@ export const PlaybookModal: React.FC<PlaybookModalProps> = ({
           {t(locale, 'playbook.title')} · {repoFullName}
         </h3>
 
-        <label className="ip-muted" htmlFor="ip-playbook-rules">
-          {t(locale, 'playbook.rulesLabel')}
-        </label>
+        <div className="ip-row" style={{ justifyContent: 'space-between' }}>
+          <label className="ip-muted" htmlFor="ip-playbook-rules">
+            {t(locale, 'playbook.rulesLabel')}
+          </label>
+          <button
+            type="button"
+            className="ip-btn ip-btn--sm"
+            onClick={handleBootstrap}
+            disabled={bootstrapping || saving}
+            data-testid="playbook-bootstrap-btn"
+          >
+            {bootstrapping ? t(locale, 'playbook.bootstrapping') : t(locale, 'playbook.bootstrap')}
+          </button>
+        </div>
+        {bootstrapNotice && (
+          <div className="ip-badge ip-badge--accent" style={{ alignSelf: 'flex-start' }}>
+            {bootstrapNotice}
+          </div>
+        )}
         <textarea
           id="ip-playbook-rules"
           className="ip-textarea"

@@ -15,4 +15,7 @@ export {
   clearAllCache,
   getCachedRepoLabels,
   setCachedRepoLabels,
+  getCachedRepoActivity,
+  setCachedRepoActivity,
+  type CachedRepoActivity,
 } from './cache';

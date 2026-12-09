@@ -1,7 +1,15 @@
-import { rewriteReply, runTriageAgent, translateTriageReport } from '../agent';
+import {
+  bootstrapRepoPlaybook,
+  rewriteReply,
+  runBatchPreTriage,
+  runTriageAgent,
+  translateTriageReport,
+} from '../agent';
 import {
   applyIssueLabels,
   fetchIssueSupplement,
+  fetchOpenIssuesPreviews,
+  fetchRepoPlaybookSources,
   GitHubClient,
   testGitHubConnection,
 } from '../github';
@@ -145,6 +153,8 @@ async function handleStartTriage(
           supplement.existingLabels && supplement.existingLabels.length > 0
             ? supplement.existingLabels
             : issue.existingLabels,
+        recentReleases: supplement.recentReleases ?? issue.recentReleases,
+        recentMergedPrs: supplement.recentMergedPrs ?? issue.recentMergedPrs,
       };
       rateLimit = supplement.rateLimit;
     } catch {
@@ -459,6 +469,55 @@ async function handleRuntimeMessage(
       }
       const updated = await saveLocalePreference(req.locale);
       return { ok: true, uiLocale: updated.uiLocale };
+    }
+    case 'BOOTSTRAP_PLAYBOOK': {
+      const settings = await getSettings();
+      const hasApiKey = Boolean(settings.provider.apiKey.trim());
+      if (!hasApiKey && !isLocalEndpoint(settings.provider.baseUrl)) {
+        return {
+          ok: false,
+          error: 'No LLM API key configured. Please configure it in Settings.',
+        };
+      }
+      const githubClient = new GitHubClient(settings.githubPat);
+      const sources = await fetchRepoPlaybookSources(githubClient, req.owner, req.repo);
+      const provider = createLLMProvider(settings.provider);
+      const result = await bootstrapRepoPlaybook({
+        owner: req.owner,
+        repo: req.repo,
+        sources,
+        provider,
+        locale: req.locale,
+      });
+      return { ok: true, rules: result.rules, sourceFiles: result.sourceFiles };
+    }
+    case 'BATCH_PRE_TRIAGE': {
+      const settings = await getSettings();
+      const hasApiKey = Boolean(settings.provider.apiKey.trim());
+      if (!hasApiKey && !isLocalEndpoint(settings.provider.baseUrl)) {
+        return {
+          ok: false,
+          error: 'No LLM API key configured. Please configure it in Settings.',
+        };
+      }
+      const githubClient = new GitHubClient(settings.githubPat);
+      const previews = await fetchOpenIssuesPreviews(githubClient, req.owner, req.repo);
+      const enrichedItems = req.items.map((item) => ({
+        ...item,
+        bodyPreview: item.bodyPreview || previews.get(item.number),
+      }));
+      const repoFullName = `${req.owner}/${req.repo}`;
+      const playbook = settings.playbooks[repoFullName] ?? null;
+      const provider = createLLMProvider(settings.provider);
+      const { results, tokenUsage } = await runBatchPreTriage({
+        owner: req.owner,
+        repo: req.repo,
+        items: enrichedItems,
+        playbook,
+        provider,
+        locale: req.locale,
+      });
+      return { ok: true, results, tokenUsage };
     }
   }
 }

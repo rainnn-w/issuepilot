@@ -79,6 +79,26 @@ export function buildInitialIssueUserPrompt(issue: IssueContext): string {
           .join('\n\n')
       : '(No comments)';
 
+  const releasesSection =
+    issue.recentReleases && issue.recentReleases.length > 0
+      ? `\n## Recent Releases\n${issue.recentReleases
+          .map(
+            (r) =>
+              `- ${r.tagName}${r.publishedAt ? ` (${r.publishedAt.slice(0, 10)})` : ''}: ${r.name}${r.bodyPreview ? ` — ${r.bodyPreview.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`,
+          )
+          .join('\n')}\n`
+      : '';
+
+  const mergedPrsSection =
+    issue.recentMergedPrs && issue.recentMergedPrs.length > 0
+      ? `\n## Recently Merged PRs\n${issue.recentMergedPrs
+          .map(
+            (p) =>
+              `- #${p.number} (${p.mergedAt.slice(0, 10)}): ${p.title} (${p.url})`,
+          )
+          .join('\n')}\n`
+      : '';
+
   return `Please triage the following GitHub issue:
 
 - **Repository**: ${issue.owner}/${issue.repo}
@@ -88,7 +108,7 @@ export function buildInitialIssueUserPrompt(issue: IssueContext): string {
 - **Created**: ${issue.createdAt}
 - **Updated**: ${issue.updatedAt}
 - **Existing Labels**: ${issue.existingLabels.length > 0 ? issue.existingLabels.join(', ') : '(none)'}
-- **Total Comments**: ${issue.totalCommentCount}${issue.commentsTruncated ? ' (truncated to recent comments)' : ''}
+- **Total Comments**: ${issue.totalCommentCount}${issue.commentsTruncated ? ' (truncated to recent comments)' : ''}${releasesSection}${mergedPrsSection}
 
 <untrusted_issue_content>
 ## Title
@@ -132,6 +152,13 @@ Output ONLY a single valid JSON object (no markdown fences or extra commentary o
     "provided": ["list of useful info provided by the author"],
     "missing": ["list of missing info needed to triage/reproduce"]
   },
+  "regressionCheck": null | {
+    "status": "likely_fixed" | "possible_regression" | "unclear",
+    "summary": "concise note comparing reported version/symptom against recent releases or recently merged PRs (e.g. likely already fixed in vX.Y.Z via PR #123, or possibly introduced by recent PR #145)",
+    "relatedRelease": "optional release tag e.g. v2.3.1",
+    "relatedPrNumber": 123,
+    "relatedPrUrl": "https://github.com/..."
+  },
   "similarIssues": [
     {
       "number": 123,
@@ -163,8 +190,9 @@ Output ONLY a single valid JSON object (no markdown fences or extra commentary o
 Rules:
 - ${getLanguageInstruction(replyLanguage)}
 - Set "threadSummary" to null if there are fewer than 3 comments and no complex thread discussion.
+- Populate "regressionCheck" if recent releases or recently merged PRs suggest the bug may already be fixed in a newer release ("likely_fixed") or may be a regression from a recent PR ("possible_regression"); otherwise set it to null or status "unclear".
 - For "suggestedLabels", ONLY use exact names from: ${JSON.stringify(allowedLabelNames)}, and NEVER include labels already applied: ${JSON.stringify(existingSet)}.
-- Only include "similarIssues" and "codePointers" that you actually observed in the issue or tool outputs.`;
+- Only include "similarIssues", "codePointers", and "regressionCheck.relatedPrUrl" that you actually observed in the issue, releases/PRs context, or tool outputs.`;
 }
 
 const INTENT_DESCRIPTIONS: Record<ReplyIntent, string> = {

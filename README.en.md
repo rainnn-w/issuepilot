@@ -45,9 +45,10 @@ Triaging issues is rarely about "summarizing a paragraph." The real bottlenecks 
 
 ## Core Features
 
-### 1. Native GitHub Page Integration & SPA Support
-- Activates strictly on `https://github.com/{owner}/{repo}/issues/{number}` (never on `/pull/*` or issue list pages).
-- Injects a native-styled **Triage Copilot** button into GitHub's issue header action bar (supporting both 2025+ GitHub React `PageHeader` `PH_Actions` and classic DOM, with a floating fallback) and toggles a 420px right-hand drawer via click or `Alt+Shift+T`.
+### 1. Native GitHub Page Integration, Batch Pre-Triage & SPA Support
+- Activates cleanly on both **Issue detail pages** (`/{owner}/{repo}/issues/{number}`) and **Issues list pages** (`/{owner}/{repo}/issues`), never interfering with `/pull/*`.
+- On issue detail pages, injects a native-styled **Triage Copilot** button into GitHub's issue header action bar (supporting both 2025+ GitHub React `PageHeader` `PH_Actions` and classic DOM, with a floating fallback), toggles a 420px right-hand drawer via click or `Alt+Shift+T`, and provides a one-click `中/EN` switcher in the header that translates both UI chrome and loaded triage reports.
+- On `/issues` list pages, mounts a **Batch Pre-Triage** panel supporting multi-select / unlabeled-only selection and low-cost single-turn screening, injecting inline priority (`P0/P1`), duplicate (`#N`), and missing-repro badges directly onto GitHub list rows.
 - **Shadow DOM** style isolation with automatic GitHub light/dark theme synchronization (`MutationObserver` + `prefers-color-scheme`).
 - Multi-layer SPA route detection (`turbo:load`, `popstate`, `Navigation` API, and `MutationObserver` URL fallback) to handle GitHub navigation reliably across Chrome's Isolated World boundary.
 
@@ -65,6 +66,7 @@ Instead of maintaining heavy offline vector indices, the background Service Work
   - Verdict card (`category`, `priority` P0–P3, `confidence`, `recommendedAction`, `summary`).
   - Long-thread TL;DR (`progress`, `consensus`, `blockers`, `waitingOn`) for multi-comment discussions.
   - Completeness audit (`provided` vs `missing` reproduction/environment details).
+  - **Release & Regression Check**: Cross-references recent repository Releases and recently merged PRs to flag bugs likely already fixed in a newer release or regressions introduced by a recent PR.
   - Similar Issues / PRs and Code Pointers with clickable, repo-scoped GitHub links.
   - Label suggestions strictly filtered against real repository labels (zero hallucinated labels, excluding already-applied labels) with one-click incremental apply or PAT-free fallback (copy label names + focus native Labels picker).
 - **Reply Studio**:
@@ -73,9 +75,9 @@ Instead of maintaining heavy offline vector indices, the background Service Work
 - **Agent Trace**:
   - Real-time execution timeline streamed over `chrome.runtime.Port`, showing every tool call, status (`running` / `success` / `degraded` / `error`), latency, and cumulative token usage.
 
-### 4. Repo Playbook, Local LRU Cache & Multi-Provider BYOK
-- **Repo Playbook**: Per-repository (`owner/repo`) triage rules and optional auto-analyze toggle.
-- **Caching**: Local LRU cache (up to 100 issues) with freshness checks (`updatedAt`, `commentCount`, `playbookHash`) + 6-hour per-repo label cache.
+### 4. Auto-Bootstrapped Repo Playbook, Local LRU Cache & Multi-Provider BYOK
+- **Repo Playbook & Auto-Bootstrap**: Per-repository (`owner/repo`) triage rules and optional auto-analyze toggle, plus a one-click **"Auto-Generate from Repo"** button that reads `.github/ISSUE_TEMPLATE/*`, `CONTRIBUTING.md`, `SECURITY.md`, and repo labels to synthesize starter rules.
+- **Caching**: Local LRU cache (up to 100 issues) with freshness checks (`updatedAt`, `commentCount`, `playbookHash`) + 6-hour per-repo caches for labels and recent releases/merged PRs.
 - **Providers**: OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, local Ollama, etc., with reasoning model compatibility for `o1`/`o3`/`o4`), Anthropic Claude, and Google Gemini, with dynamic `optional_host_permissions` requests for custom endpoints.
 - **Bilingual UI**: Simplified Chinese (`zh-CN`) and English (`en-US`), plus auto/locked reply language.
 

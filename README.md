@@ -46,8 +46,9 @@
 ## 核心功能
 
 ### 1. 原生页面嵌入与 GitHub SPA 适配
-- 仅在 `https://github.com/{owner}/{repo}/issues/{number}` 生效（不误触 `/pull/*` 或列表页）。
-- 在 Issue 顶部操作区原生嵌入 **Triage Copilot** 按钮（兼容新版 GitHub React `PageHeader` `PH_Actions` 与旧版 DOM，失败时自动退回悬浮按钮），支持快捷键 `Alt+Shift+T` 开关 420px 右侧抽屉。
+- 同时适配 **Issue 详情页**（`/{owner}/{repo}/issues/{number}`）与 **Issue 列表页**（`/{owner}/{repo}/issues`），不误触 `/pull/*`。
+- 在 Issue 详情页顶部操作区原生嵌入 **Triage Copilot** 按钮（兼容新版 GitHub React `PageHeader` `PH_Actions` 与旧版 DOM，失败时自动退回悬浮按钮），支持快捷键 `Alt+Shift+T` 开关 420px 右侧抽屉，并支持抽屉右上角一键 `中/EN` 切换界面与分析结果语言。
+- 在 `/issues` 列表页提供**批量预分诊（Batch Pre-Triage）**抽屉：支持全选 / 仅选无标签 Issue，用低成本单轮模型快速初筛，自动在列表行内标注 `P0/P1 高优`、`疑似重复 #N`、`缺复现信息` 徽章并按优先级排序。
 - 基于 **Shadow DOM** 实现样式隔离，并通过 `MutationObserver` + `prefers-color-scheme` 自动同步 GitHub 亮/暗主题。
 - 组合监听 `turbo:load`、`popstate`、`Navigation` API 与 `MutationObserver` URL 变化，跨 Chrome Isolated World 可靠感知 GitHub SPA 路由切换。
 
@@ -65,6 +66,7 @@
   - 研判结论卡：`category`、`priority`（P0–P3）、`confidence`、`recommendedAction`、`summary`。
   - 长讨论摘要（Thread TL;DR）：进展、共识、阻塞点与 `waitingOn` 状态。
   - 信息完整度审计：对比「已提供」与「缺失」的复现条件。
+  - **版本回归与修复检测**：自动结合仓库近期 Releases 与近期合并 PR，识别“疑似已在新版本修复（可引导升级验证）”或“疑似近期 PR 引入的版本回归”。
   - 相似 Issue/PR 与代码定位假设：链接经过当前仓库域名+路径双层校验。
   - 标签建议：严格过滤为仓库真实存在且未贴的 Labels（零幻觉标签）；支持一键增量应用，无 PAT 或权限不足时降级为「复制标签名 + 聚焦原生 Labels 选择器」。
 - **回复工坊（Reply Studio）**：
@@ -73,9 +75,9 @@
 - **检索轨迹（Agent Trace）**：
   - 通过 `chrome.runtime.Port` 实时流式展示每步工具调用、状态（`running` / `success` / `degraded` / `error`）、耗时与累计 Token 消耗。
 
-### 4. Repo Playbook、本地缓存与多模型 BYOK
-- **Repo Playbook**：按 `owner/repo` 独立配置维护规则与自动分析白名单。
-- **本地缓存**：LRU 缓存上限 100 条（`owner/repo#number`），检测 `updatedAt`、评论数与 `playbookHash` 变化并提示过期；仓库 Labels 按仓库缓存 6 小时。
+### 4. Repo Playbook 一键冷启动、本地缓存与多模型 BYOK
+- **Repo Playbook 与自动冷启动**：按 `owner/repo` 独立配置维护规则与自动分析白名单；支持点击「从仓库自动生成」，自动读取 `.github/ISSUE_TEMPLATE/*`、`CONTRIBUTING.md`、`SECURITY.md` 与仓库 Labels 一键提炼初始 Playbook 规则。
+- **本地缓存**：LRU 缓存上限 100 条（`owner/repo#number`），检测 `updatedAt`、评论数与 `playbookHash` 变化并提示过期；仓库 Labels 与近期 Releases/PR 上下文按仓库缓存 6 小时。
 - **多模型支持**：OpenAI 兼容协议（OpenAI / DeepSeek / OpenRouter / 本地 Ollama 等，自动兼容 `o1/o3/o4` 推理模型）、Anthropic Claude、Google Gemini，自定义网关按需通过 `optional_host_permissions` 动态申请权限。
 - **双语体验**：支持简体中文与 English 界面切换，以及自动跟随 Issue 语言或锁定回复语言。
 

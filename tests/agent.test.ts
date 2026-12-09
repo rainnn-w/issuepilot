@@ -18,7 +18,13 @@ vi.mock('../src/github', () => ({
   executeGitHubTool: (...args: unknown[]) => mockExecuteGitHubTool(...args),
 }));
 
-import { rewriteReply, runTriageAgent, translateTriageReport } from '../src/agent';
+import {
+  bootstrapRepoPlaybook,
+  rewriteReply,
+  runBatchPreTriage,
+  runTriageAgent,
+  translateTriageReport,
+} from '../src/agent';
 import { GitHubClient } from '../src/github';
 
 function makeIssue(): IssueContext {
@@ -425,5 +431,106 @@ describe('translateTriageReport', () => {
     expect(translated.suggestedLabels[0].reason).toBe('属于崩溃类缺陷');
     expect(translated.replyDraft).toBe('感谢反馈，请补充上传文件大小。');
     expect(translated.tokenUsage.totalTokens).toBe(110);
+  });
+});
+
+describe('bootstrapRepoPlaybook', () => {
+  it('synthesizes playbook rules from governance files and returns source file list', async () => {
+    const provider: LLMProvider = {
+      async chat(params: LLMChatParams): Promise<LLMResponse> {
+        expect(params.tools).toBeUndefined();
+        expect(params.messages[0].content).toContain('.github/ISSUE_TEMPLATE/bug.yml');
+        expect(params.messages[0].content).toContain('SECURITY.md');
+        return {
+          content: '- Bug 必须附带最小复现与版本号\n- 安全漏洞请走 GitHub Security Advisory',
+          toolCalls: [],
+          usage: { promptTokens: 80, completionTokens: 30, totalTokens: 110 },
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const res = await bootstrapRepoPlaybook({
+      owner: 'acme',
+      repo: 'widget',
+      sources: {
+        files: [
+          { path: '.github/ISSUE_TEMPLATE/bug.yml', content: 'required: repro, version' },
+          { path: 'SECURITY.md', content: 'Report vulnerabilities via Security Advisory.' },
+        ],
+        labels: ['bug', 'security'],
+      },
+      provider,
+      locale: 'zh-CN',
+    });
+
+    expect(res.sourceFiles).toEqual(['.github/ISSUE_TEMPLATE/bug.yml', 'SECURITY.md']);
+    expect(res.rules).toContain('Security Advisory');
+  });
+});
+
+describe('runBatchPreTriage', () => {
+  it('screens multiple issues in one call, normalizes flags, and sorts highest priority first', async () => {
+    const provider: LLMProvider = {
+      async chat(params: LLMChatParams): Promise<LLMResponse> {
+        expect(params.tools).toBeUndefined();
+        return {
+          content: JSON.stringify({
+            results: [
+              {
+                number: 12,
+                priority: 'P3',
+                category: 'question',
+                flags: [],
+                oneLineReason: 'Simple config question',
+              },
+              {
+                number: 15,
+                priority: 'P1',
+                category: 'bug',
+                flags: ['missing_repro'],
+                duplicateOf: 7,
+                oneLineReason: 'Crash on upload, likely duplicate of #7',
+              },
+              {
+                number: 999, // unknown issue number should be ignored
+                priority: 'P0',
+                category: 'security',
+                flags: ['high_priority'],
+                oneLineReason: 'Hallucinated issue',
+              },
+            ],
+          }),
+          toolCalls: [],
+          usage: { promptTokens: 120, completionTokens: 60, totalTokens: 180 },
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const { results, tokenUsage } = await runBatchPreTriage({
+      owner: 'acme',
+      repo: 'widget',
+      items: [
+        { number: 12, title: 'How to configure?', url: 'https://github.com/acme/widget/issues/12', labels: [], commentCount: 0, author: 'a' },
+        { number: 15, title: 'Crash on upload', url: 'https://github.com/acme/widget/issues/15', labels: [], commentCount: 1, author: 'b' },
+      ],
+      playbook: null,
+      provider,
+      locale: 'en-US',
+    });
+
+    expect(tokenUsage.totalTokens).toBe(180);
+    expect(results).toHaveLength(2);
+    // P1 sorted ahead of P3
+    expect(results[0]).toMatchObject({
+      number: 15,
+      priority: 'P1',
+      duplicateOf: 7,
+    });
+    expect(results[0].flags).toContain('high_priority');
+    expect(results[0].flags).toContain('possible_duplicate');
+    expect(results[0].flags).toContain('missing_repro');
+    expect(results[1].number).toBe(12);
   });
 });

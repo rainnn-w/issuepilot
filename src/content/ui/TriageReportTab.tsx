@@ -199,6 +199,56 @@ export const TriageReportTab: React.FC<TriageReportTabProps> = ({
         </div>
       </section>
 
+      {/* Release & Regression Check */}
+      {report.regressionCheck && (
+        <section
+          className="ip-card"
+          aria-label={t(locale, 'report.regression')}
+          data-testid="regression-card"
+        >
+          <div className="ip-card-title">
+            <span>{t(locale, 'report.regression')}</span>
+            <span
+              className={`ip-badge ${
+                report.regressionCheck.status === 'likely_fixed'
+                  ? 'ip-badge--success'
+                  : report.regressionCheck.status === 'possible_regression'
+                    ? 'ip-badge--danger'
+                    : 'ip-badge--neutral'
+              }`}
+            >
+              {t(locale, `report.regression.${report.regressionCheck.status}` as I18nKey)}
+            </span>
+          </div>
+          <div>{report.regressionCheck.summary}</div>
+          {(report.regressionCheck.relatedRelease || report.regressionCheck.relatedPrNumber) && (
+            <div className="ip-badges-row">
+              {report.regressionCheck.relatedRelease && (
+                <span className="ip-badge ip-badge--accent">
+                  {t(locale, 'report.regression.release')}: {report.regressionCheck.relatedRelease}
+                </span>
+              )}
+              {report.regressionCheck.relatedPrNumber &&
+                (report.regressionCheck.relatedPrUrl &&
+                isSafeGitHubUrl(report.regressionCheck.relatedPrUrl, owner, repo) ? (
+                  <a
+                    href={report.regressionCheck.relatedPrUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ip-link"
+                  >
+                    {t(locale, 'report.regression.pr')} #{report.regressionCheck.relatedPrNumber}
+                  </a>
+                ) : (
+                  <span className="ip-badge ip-badge--neutral">
+                    {t(locale, 'report.regression.pr')} #{report.regressionCheck.relatedPrNumber}
+                  </span>
+                ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Similar Issues & PRs */}
       <section className="ip-card" aria-label={t(locale, 'report.similar')}>
         <div className="ip-card-title">{t(locale, 'report.similar')}</div>

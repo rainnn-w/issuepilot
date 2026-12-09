@@ -4,6 +4,8 @@ import {
   executeGitHubTool,
   fetchIssueSupplement,
   fetchRepoLabels,
+  fetchRepoPlaybookSources,
+  fetchRepoReleaseAndPrContext,
   GitHubApiError,
   GitHubClient,
   testGitHubConnection,
@@ -403,6 +405,94 @@ describe('github/actions', () => {
       { name: 'bug', color: 'd73a4a', description: '' },
     ]);
     expect(supplement.updatedAt).toBeUndefined();
+  });
+
+  it('fetchRepoReleaseAndPrContext fetches releases and merged PRs and caches them', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes('/releases')) {
+        return makeJsonResponse([
+          {
+            tag_name: 'v2.3.1',
+            name: 'Release 2.3.1',
+            published_at: '2026-12-01T00:00:00Z',
+            html_url: 'https://github.com/acme/rel/releases/tag/v2.3.1',
+            body: 'Fixes large upload crash',
+          },
+        ]);
+      }
+      return makeJsonResponse([
+        {
+          number: 128,
+          title: 'Fix streaming upload buffer',
+          merged_at: '2026-11-30T00:00:00Z',
+          html_url: 'https://github.com/acme/rel/pull/128',
+        },
+        {
+          number: 129,
+          title: 'Closed without merge',
+          merged_at: null,
+          html_url: 'https://github.com/acme/rel/pull/129',
+        },
+      ]);
+    });
+
+    const client = new GitHubClient('', fetchMock as unknown as typeof fetch);
+    const first = await fetchRepoReleaseAndPrContext(client, 'acme', 'rel');
+    expect(first.releases).toHaveLength(1);
+    expect(first.releases[0].tagName).toBe('v2.3.1');
+    expect(first.mergedPrs).toHaveLength(1);
+    expect(first.mergedPrs[0].number).toBe(128);
+
+    // Second call should hit cache without extra network requests
+    const callsAfterFirst = fetchMock.mock.calls.length;
+    const second = await fetchRepoReleaseAndPrContext(client, 'acme', 'rel');
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
+    expect(second.mergedPrs[0].number).toBe(128);
+  });
+
+  it('fetchRepoPlaybookSources reads ISSUE_TEMPLATE, CONTRIBUTING.md, and SECURITY.md', async () => {
+    await setCachedRepoLabels('acme/docs', [{ name: 'bug', color: 'd73a4a', description: '' }]);
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith('/contents/.github/ISSUE_TEMPLATE')) {
+        return makeJsonResponse([{ type: 'file', path: '.github/ISSUE_TEMPLATE/bug.yml' }]);
+      }
+      if (u.includes('ISSUE_TEMPLATE/bug.yml')) {
+        return makeJsonResponse({
+          type: 'file',
+          path: '.github/ISSUE_TEMPLATE/bug.yml',
+          encoding: 'base64',
+          content: encodeUtf8Base64('name: Bug Report\nbody:\n  - id: repro'),
+        });
+      }
+      if (u.endsWith('/contents/CONTRIBUTING.md')) {
+        return makeJsonResponse({
+          type: 'file',
+          path: 'CONTRIBUTING.md',
+          encoding: 'base64',
+          content: encodeUtf8Base64('Please ask questions in Discussions.'),
+        });
+      }
+      if (u.endsWith('/contents/SECURITY.md')) {
+        return makeJsonResponse({
+          type: 'file',
+          path: 'SECURITY.md',
+          encoding: 'base64',
+          content: encodeUtf8Base64('Report security bugs privately.'),
+        });
+      }
+      return makeJsonResponse({ message: 'Not Found' }, { status: 404 });
+    });
+
+    const client = new GitHubClient('', fetchMock as unknown as typeof fetch);
+    const sources = await fetchRepoPlaybookSources(client, 'acme', 'docs');
+    expect(sources.files.map((f) => f.path)).toEqual([
+      '.github/ISSUE_TEMPLATE/bug.yml',
+      'CONTRIBUTING.md',
+      'SECURITY.md',
+    ]);
+    expect(sources.labels).toEqual(['bug']);
   });
 
   it('applyIssueLabels handles needs_pat, success, insufficient_scope, and rate_limited', async () => {

@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearInlineBatchBadges,
   detectGitHubTheme,
   extractIssueContextFromDom,
+  extractIssueListItemsFromDom,
   focusNativeLabelsPicker,
   hasCommentBoxDraft,
+  injectInlineBatchBadges,
   insertReplyIntoCommentBox,
   observeGitHubNavigation,
+  parseGitHubIssuesListUrl,
   parseGitHubIssueUrl,
 } from '../src/content/github-dom';
 import { mountIssuePilot } from '../src/content/index';
@@ -35,6 +39,62 @@ describe('parseGitHubIssueUrl', () => {
     expect(parseGitHubIssueUrl('http://github.com/facebook/react/issues/123')).toBeNull();
     expect(parseGitHubIssueUrl('https://gitlab.com/facebook/react/issues/123')).toBeNull();
     expect(parseGitHubIssueUrl('not-a-url')).toBeNull();
+  });
+});
+
+describe('parseGitHubIssuesListUrl and extractIssueListItemsFromDom', () => {
+  it('matches only GitHub /issues list URLs and extracts rows with inline badges', () => {
+    expect(parseGitHubIssuesListUrl('https://github.com/acme/app/issues?q=is%3Aopen')).toEqual({
+      owner: 'acme',
+      repo: 'app',
+    });
+    expect(parseGitHubIssuesListUrl('https://github.com/acme/app/issues/42')).toBeNull();
+    expect(parseGitHubIssuesListUrl('https://github.com/acme/app/pulls')).toBeNull();
+
+    const doc = document.implementation.createHTMLDocument('Issues List');
+    doc.body.innerHTML = `
+      <main>
+        <ul>
+          <li data-listview-item-id="row-8">
+            <a data-testid="issue-pr-title-link" href="/acme/app/issues/8">Crash on large upload</a>
+          </li>
+          <li data-listview-item-id="row-7">
+            <a data-testid="issue-pr-title-link" href="/acme/app/issues/7">Large file upload error</a>
+            <a href="/acme/app/labels/bug">bug</a>
+          </li>
+        </ul>
+      </main>
+    `;
+
+    const rows = extractIssueListItemsFromDom(doc, 'acme', 'app');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].item).toMatchObject({ number: 8, title: 'Crash on large upload', labels: [] });
+    expect(rows[1].item).toMatchObject({ number: 7, labels: ['bug'] });
+
+    injectInlineBatchBadges(
+      doc,
+      rows,
+      [
+        {
+          number: 8,
+          priority: 'P1',
+          category: 'bug',
+          flags: ['high_priority', 'possible_duplicate', 'missing_repro'],
+          duplicateOf: 7,
+          oneLineReason: 'Likely duplicate of #7',
+        },
+      ],
+      'zh-CN',
+    );
+
+    const badges = doc.querySelectorAll('[data-issuepilot-batch-badge="true"]');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].textContent).toContain('P1 高优');
+    expect(badges[0].textContent).toContain('疑似重复 #7');
+    expect(badges[0].textContent).toContain('缺复现信息');
+
+    clearInlineBatchBadges(doc);
+    expect(doc.querySelectorAll('[data-issuepilot-batch-badge="true"]')).toHaveLength(0);
   });
 });
 

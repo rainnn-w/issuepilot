@@ -1,13 +1,16 @@
 import type {
   AgentTraceStep,
   ApplyLabelsResult,
+  BatchTriageItemResult,
   CachedTriageEntry,
   ExtensionSettings,
   GitHubRateLimitInfo,
   IssueContext,
+  IssueListItem,
   ProviderConfig,
   ReplyIntent,
   RepoPlaybook,
+  TokenUsage,
   TriageReport,
   UILocale,
 } from './types';
@@ -130,13 +133,28 @@ export type RuntimeRequest =
       issueNumber: number;
     }
   | { type: 'OPEN_OPTIONS' }
-  | { type: 'SET_LOCALE'; locale: UILocale };
+  | { type: 'SET_LOCALE'; locale: UILocale }
+  | {
+      type: 'BOOTSTRAP_PLAYBOOK';
+      owner: string;
+      repo: string;
+      locale: UILocale;
+    }
+  | {
+      type: 'BATCH_PRE_TRIAGE';
+      owner: string;
+      repo: string;
+      items: IssueListItem[];
+      locale: UILocale;
+    };
 
 export type RuntimeResponse =
   | { ok: true; settings: ExtensionSettings }
   | { ok: true; uiLocale: UILocale; playbooks: Record<string, RepoPlaybook> }
   | { ok: true; uiLocale: UILocale }
   | { ok: true; playbooks: Record<string, RepoPlaybook> }
+  | { ok: true; rules: string; sourceFiles: string[] }
+  | { ok: true; results: BatchTriageItemResult[]; tokenUsage: TokenUsage }
   | { ok: true; cacheCount: number; cachedEntry?: CachedTriageEntry | null; isStale?: boolean }
   | { ok: true; applyResult: ApplyLabelsResult }
   | { ok: true; message: string; rateLimit?: GitHubRateLimitInfo }

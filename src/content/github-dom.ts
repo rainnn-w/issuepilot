@@ -1,5 +1,12 @@
 import { MAX_COMMENT_BODY_CHARS, MAX_ISSUE_BODY_CHARS } from '../shared/constants';
-import type { IssueComment, IssueContext } from '../shared/types';
+import { t } from '../shared/i18n';
+import type {
+  BatchTriageItemResult,
+  IssueComment,
+  IssueContext,
+  IssueListItem,
+  UILocale,
+} from '../shared/types';
 
 export interface ParsedIssueUrl {
   owner: string;
@@ -7,7 +14,33 @@ export interface ParsedIssueUrl {
   issueNumber: number;
 }
 
+export interface ParsedIssuesListUrl {
+  owner: string;
+  repo: string;
+}
+
 const ISSUE_URL_REGEX = /^\/([^/]+)\/([^/]+)\/issues\/(\d+)\/?$/;
+const ISSUES_LIST_URL_REGEX = /^\/([^/]+)\/([^/]+)\/issues\/?$/;
+
+export function parseGitHubIssuesListUrl(url: string): ParsedIssuesListUrl | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+      return null;
+    }
+    const match = ISSUES_LIST_URL_REGEX.exec(parsed.pathname);
+    if (!match) {
+      return null;
+    }
+    const [, owner, repo] = match;
+    if (!owner || !repo) {
+      return null;
+    }
+    return { owner, repo };
+  } catch {
+    return null;
+  }
+}
 
 export function parseGitHubIssueUrl(url: string): ParsedIssueUrl | null {
   try {
@@ -354,6 +387,172 @@ export function focusNativeLabelsPicker(doc: Document): boolean {
   trigger.focus();
   trigger.click();
   return true;
+}
+
+export interface ExtractedIssueListRow {
+  item: IssueListItem;
+  row: HTMLElement;
+  titleLink: HTMLAnchorElement;
+}
+
+export function extractIssueListItemsFromDom(
+  doc: Document,
+  owner: string,
+  repo: string,
+): ExtractedIssueListRow[] {
+  const results: ExtractedIssueListRow[] = [];
+  const seenNumbers = new Set<number>();
+  const prefix = `/${owner.toLowerCase()}/${repo.toLowerCase()}/issues/`;
+
+  const candidateLinks = Array.from(
+    doc.querySelectorAll<HTMLAnchorElement>(
+      'a[data-testid="issue-pr-title-link"], a[data-testid="issue-row-title-link"], a.js-navigation-open[href*="/issues/"], li[data-listview-item-id] a[href*="/issues/"], .js-issue-row a[href*="/issues/"], main a[href*="/issues/"]',
+    ),
+  );
+
+  for (const link of candidateLinks) {
+    const rawHref = link.getAttribute('href') ?? '';
+    if (!rawHref) continue;
+
+    let pathname: string;
+    try {
+      pathname = new URL(rawHref, 'https://github.com').pathname;
+    } catch {
+      continue;
+    }
+
+    const lowerPath = pathname.toLowerCase();
+    if (!lowerPath.startsWith(prefix)) continue;
+
+    const rest = pathname.slice(prefix.length).replace(/\/$/, '');
+    if (!/^\d+$/.test(rest)) continue;
+
+    const issueNumber = Number.parseInt(rest, 10);
+    if (!Number.isFinite(issueNumber) || issueNumber <= 0 || seenNumbers.has(issueNumber)) {
+      continue;
+    }
+
+    const title = link.textContent?.trim() ?? '';
+    if (!title || /^#?\d+$/.test(title)) continue;
+
+    const row =
+      (link.closest(
+        'li[data-listview-item-id], .js-issue-row, [id^="issue_"], [role="listitem"], li',
+      ) as HTMLElement | null) ?? link.parentElement;
+    if (!row) continue;
+
+    seenNumbers.add(issueNumber);
+
+    const labelEls = Array.from(
+      row.querySelectorAll('.IssueLabel, [data-testid="issue-label"], a[href*="/labels/"]'),
+    );
+    const labels = Array.from(
+      new Set(
+        labelEls
+          .map((el) => el.textContent?.trim() ?? '')
+          .filter((name) => name.length > 0),
+      ),
+    );
+
+    const author =
+      queryFirstText(row, [
+        'a[data-hovercard-type="user"]',
+        '[data-testid="list-row-author"]',
+        '.opened-by a',
+      ]) || '';
+
+    const commentText = queryFirstText(row, [
+      'a[aria-label*="comment" i]',
+      '[data-testid="list-row-comments"]',
+    ]);
+    const commentMatch = commentText.match(/\d+/);
+    const commentCount = commentMatch ? Number.parseInt(commentMatch[0], 10) : 0;
+
+    results.push({
+      item: {
+        number: issueNumber,
+        title,
+        url: `https://github.com/${owner}/${repo}/issues/${issueNumber}`,
+        labels,
+        commentCount,
+        author,
+      },
+      row,
+      titleLink: link,
+    });
+  }
+
+  return results;
+}
+
+const INLINE_BATCH_BADGE_ATTR = 'data-issuepilot-batch-badge';
+
+export function clearInlineBatchBadges(doc: Document): void {
+  const existing = doc.querySelectorAll(`[${INLINE_BATCH_BADGE_ATTR}="true"]`);
+  for (const el of Array.from(existing)) {
+    el.remove();
+  }
+}
+
+export function injectInlineBatchBadges(
+  doc: Document,
+  rows: ExtractedIssueListRow[],
+  results: BatchTriageItemResult[],
+  locale: UILocale,
+): void {
+  clearInlineBatchBadges(doc);
+
+  const resultMap = new Map<number, BatchTriageItemResult>();
+  for (const r of results) {
+    resultMap.set(r.number, r);
+  }
+
+  for (const { item, titleLink } of rows) {
+    const res = resultMap.get(item.number);
+    if (!res) continue;
+
+    const container = doc.createElement('span');
+    container.setAttribute(INLINE_BATCH_BADGE_ATTR, 'true');
+    container.style.cssText =
+      'display:inline-flex;align-items:center;gap:4px;margin-left:8px;vertical-align:middle;flex-wrap:wrap;';
+    container.title = res.oneLineReason;
+
+    const addPill = (text: string, bg: string, fg: string, border: string) => {
+      const pill = doc.createElement('span');
+      pill.textContent = text;
+      pill.style.cssText = `display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;background:${bg};color:${fg};border:1px solid ${border};white-space:nowrap;`;
+      container.appendChild(pill);
+    };
+
+    if (res.priority === 'P0' || res.priority === 'P1') {
+      addPill(
+        `${res.priority} ${t(locale, 'batch.flag.high_priority')}`,
+        '#ffebe9',
+        '#cf222e',
+        'rgba(207,34,46,0.35)',
+      );
+    } else {
+      addPill(res.priority, '#ddf4ff', '#0969da', 'rgba(9,105,218,0.3)');
+    }
+
+    if (res.flags.includes('possible_duplicate')) {
+      const dupText = res.duplicateOf
+        ? t(locale, 'batch.duplicateOf', { number: res.duplicateOf })
+        : t(locale, 'batch.flag.possible_duplicate');
+      addPill(dupText, '#fbefff', '#8250df', 'rgba(130,80,223,0.35)');
+    }
+
+    if (res.flags.includes('missing_repro')) {
+      addPill(
+        t(locale, 'batch.flag.missing_repro'),
+        '#fff8c5',
+        '#9a6700',
+        'rgba(154,103,0,0.35)',
+      );
+    }
+
+    titleLink.insertAdjacentElement('afterend', container);
+  }
 }
 
 export type NavigationEventSource =

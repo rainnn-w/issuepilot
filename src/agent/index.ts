@@ -10,3 +10,11 @@ export {
   translateTriageReport,
   type TranslateTriageReportParams,
 } from './report-translator';
+export {
+  bootstrapRepoPlaybook,
+  type BootstrapPlaybookParams,
+} from './playbook-bootstrap';
+export {
+  runBatchPreTriage,
+  type RunBatchPreTriageParams,
+} from './batch-triage';

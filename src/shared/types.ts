@@ -39,6 +39,21 @@ export interface IssueComment {
   body: string;
 }
 
+export interface RepoReleaseSummary {
+  tagName: string;
+  name: string;
+  publishedAt: string;
+  url: string;
+  bodyPreview: string;
+}
+
+export interface RecentMergedPrSummary {
+  number: number;
+  title: string;
+  mergedAt: string;
+  url: string;
+}
+
 export interface IssueContext {
   owner: string;
   repo: string;
@@ -56,6 +71,8 @@ export interface IssueContext {
   comments: IssueComment[];
   totalCommentCount: number;
   commentsTruncated: boolean;
+  recentReleases?: RepoReleaseSummary[];
+  recentMergedPrs?: RecentMergedPrSummary[];
 }
 
 export type IssueCategory =
@@ -119,6 +136,37 @@ export interface LabelSuggestion {
   reason: string;
 }
 
+export type RegressionStatus = 'likely_fixed' | 'possible_regression' | 'unclear';
+
+export interface RegressionAssessment {
+  status: RegressionStatus;
+  summary: string;
+  relatedRelease?: string;
+  relatedPrNumber?: number;
+  relatedPrUrl?: string;
+}
+
+export interface IssueListItem {
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  commentCount: number;
+  author: string;
+  bodyPreview?: string;
+}
+
+export type BatchTriageFlag = 'high_priority' | 'possible_duplicate' | 'missing_repro';
+
+export interface BatchTriageItemResult {
+  number: number;
+  priority: PriorityLevel;
+  category: IssueCategory;
+  flags: BatchTriageFlag[];
+  duplicateOf?: number;
+  oneLineReason: string;
+}
+
 export interface AgentTraceStep {
   id: string;
   round: number;
@@ -139,6 +187,7 @@ export interface TriageReport {
   verdict: TriageVerdict;
   threadSummary: ThreadSummary | null;
   completeness: CompletenessAudit;
+  regressionCheck?: RegressionAssessment | null;
   similarIssues: SimilarIssueItem[];
   codePointers: CodePointer[];
   suggestedLabels: LabelSuggestion[];

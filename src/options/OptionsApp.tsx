@@ -71,6 +71,7 @@ export const OptionsApp: React.FC = () => {
   const [newRepoName, setNewRepoName] = useState('');
   const [newRepoRules, setNewRepoRules] = useState('');
   const [newRepoAuto, setNewRepoAuto] = useState(false);
+  const [bootstrappingRepo, setBootstrappingRepo] = useState(false);
 
   const locale = settings.uiLocale;
 
@@ -238,6 +239,42 @@ export const OptionsApp: React.FC = () => {
       setCacheStatus({ ok: false, message: t(locale, 'options.clearCacheFailed') });
     } finally {
       setCacheClearing(false);
+    }
+  };
+
+  const handleBootstrapNewPlaybook = async () => {
+    const parts = newRepoName.trim().split('/').map((s) => s.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1] || bootstrappingRepo) return;
+    setBootstrappingRepo(true);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'BOOTSTRAP_PLAYBOOK',
+        owner: parts[0],
+        repo: parts[1],
+        locale,
+      })) as RuntimeResponse | undefined;
+      if (res && res.ok && 'rules' in res) {
+        setNewRepoRules(res.rules);
+        showSaveToast({
+          ok: true,
+          message:
+            res.sourceFiles.length > 0
+              ? t(locale, 'playbook.bootstrappedFrom', { files: res.sourceFiles.join(', ') })
+              : t(locale, 'playbook.bootstrappedFallback'),
+        });
+      } else {
+        showSaveToast({
+          ok: false,
+          message: res && !res.ok ? res.error : 'Failed to auto-generate playbook.',
+        });
+      }
+    } catch (err) {
+      showSaveToast({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Failed to auto-generate playbook.',
+      });
+    } finally {
+      setBootstrappingRepo(false);
     }
   };
 
@@ -611,9 +648,21 @@ export const OptionsApp: React.FC = () => {
               />
               <span>{t(locale, 'playbook.autoAnalyze')}</span>
             </label>
-            <button type="button" className="opt-btn" onClick={handleAddPlaybook}>
-              {t(locale, 'options.addPlaybook')}
-            </button>
+            <div className="opt-row">
+              <button
+                type="button"
+                className="opt-btn"
+                onClick={handleBootstrapNewPlaybook}
+                disabled={bootstrappingRepo || !newRepoName.trim().includes('/')}
+              >
+                {bootstrappingRepo
+                  ? t(locale, 'playbook.bootstrapping')
+                  : t(locale, 'playbook.bootstrap')}
+              </button>
+              <button type="button" className="opt-btn" onClick={handleAddPlaybook}>
+                {t(locale, 'options.addPlaybook')}
+              </button>
+            </div>
           </div>
         </div>
       </section>

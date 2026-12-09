@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BatchTriageBar } from '../src/content/ui/BatchTriageBar';
 import { DrawerApp } from '../src/content/ui/DrawerApp';
+import { PlaybookModal } from '../src/content/ui/PlaybookModal';
 import { ReplyStudioTab } from '../src/content/ui/ReplyStudioTab';
 import { TriageReportTab } from '../src/content/ui/TriageReportTab';
 import { OptionsApp } from '../src/options/OptionsApp';
@@ -164,6 +166,34 @@ describe('TriageReportTab', () => {
 
     expect(screen.queryByRole('link', { name: /#99 Cross Repo Phish/i })).toBeNull();
     expect(screen.getByText(/#99 Cross Repo Phish/i)).toBeTruthy();
+  });
+
+  it('renders Release & Regression Check card when regressionCheck is present', () => {
+    const regressionReport: TriageReport = {
+      ...mockReport,
+      regressionCheck: {
+        status: 'likely_fixed',
+        summary: 'Likely fixed in v2.3.1 via PR #128.',
+        relatedRelease: 'v2.3.1',
+        relatedPrNumber: 128,
+        relatedPrUrl: 'https://github.com/acme/widget/pull/128',
+      },
+    };
+
+    render(
+      <TriageReportTab
+        locale="en-US"
+        owner="acme"
+        repo="widget"
+        issueNumber={42}
+        report={regressionReport}
+      />,
+    );
+
+    expect(screen.getByTestId('regression-card')).toBeTruthy();
+    expect(screen.getByText('Likely Already Fixed')).toBeTruthy();
+    expect(screen.getByText('Release: v2.3.1')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Related PR #128/i })).toBeTruthy();
   });
 
   it('shows graceful PAT fallback UI when APPLY_LABELS returns needs_pat', async () => {
@@ -525,5 +555,91 @@ describe('OptionsApp', () => {
       configurable: true,
       value: originalPermissions,
     });
+  });
+});
+
+describe('PlaybookModal & BatchTriageBar', () => {
+  it('bootstraps playbook rules from repository docs via BOOTSTRAP_PLAYBOOK', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      rules: '- Require Node version\n- Route Q&A to Discussions',
+      sourceFiles: ['CONTRIBUTING.md'],
+    });
+
+    render(
+      <PlaybookModal
+        locale="en-US"
+        repoFullName="acme/widget"
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('playbook-bootstrap-btn'));
+
+    await waitFor(() => {
+      const textarea = screen.getByLabelText(/Custom triage rules/i) as HTMLTextAreaElement;
+      expect(textarea.value).toContain('Route Q&A to Discussions');
+    });
+    expect(screen.getByText(/Synthesized from: CONTRIBUTING\.md/i)).toBeTruthy();
+  });
+
+  it('runs batch pre-triage on issues list and renders inline badges', async () => {
+    const link = document.createElement('a');
+    link.href = 'https://github.com/acme/widget/issues/8';
+    link.textContent = 'Crash on upload';
+    const li = document.createElement('li');
+    li.appendChild(link);
+    document.body.appendChild(li);
+
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_CONTENT_CONFIG') {
+        return { ok: true, uiLocale: 'en-US', playbooks: {} };
+      }
+      if (req.type === 'BATCH_PRE_TRIAGE') {
+        return {
+          ok: true,
+          results: [
+            {
+              number: 8,
+              priority: 'P1',
+              category: 'bug',
+              flags: ['high_priority', 'missing_repro'],
+              oneLineReason: 'Upload crash missing repro steps',
+            },
+          ],
+          tokenUsage: { promptTokens: 100, completionTokens: 40, totalTokens: 140 },
+        };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <BatchTriageBar
+        owner="acme"
+        repo="widget"
+        initialOpen={true}
+        rows={[
+          {
+            item: {
+              number: 8,
+              title: 'Crash on upload',
+              url: 'https://github.com/acme/widget/issues/8',
+              labels: [],
+              commentCount: 0,
+              author: 'alice',
+            },
+            row: li,
+            titleLink: link,
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId('batch-triage-run'));
+
+    expect(await screen.findByText('Upload crash missing repro steps')).toBeTruthy();
+    expect(document.querySelectorAll('[data-issuepilot-batch-badge="true"]')).toHaveLength(1);
   });
 });

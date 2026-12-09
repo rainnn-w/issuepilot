@@ -17,6 +17,7 @@ interface TranslatablePayload {
     consensus: string;
     blockers: string;
   } | null;
+  regressionSummary: string | null;
   provided: string[];
   missing: string[];
   similarReasons: string[];
@@ -51,6 +52,7 @@ export async function translateTriageReport(
           blockers: report.threadSummary.blockers,
         }
       : null,
+    regressionSummary: report.regressionCheck ? report.regressionCheck.summary : null,
     provided: report.completeness.provided,
     missing: report.completeness.missing,
     similarReasons: report.similarIssues.map((s) => s.reason),
@@ -117,6 +119,12 @@ Rules:
       provided: asTranslatedArray(parsed.provided, report.completeness.provided),
       missing: asTranslatedArray(parsed.missing, report.completeness.missing),
     },
+    regressionCheck: report.regressionCheck
+      ? {
+          ...report.regressionCheck,
+          summary: asNonEmptyString(parsed.regressionSummary, report.regressionCheck.summary),
+        }
+      : report.regressionCheck,
     similarIssues: report.similarIssues.map((item, idx) => ({
       ...item,
       reason: similarReasons[idx] ?? item.reason,
