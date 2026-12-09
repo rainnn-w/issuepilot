@@ -1,5 +1,5 @@
 {
-  "name": "github-issue-triage-copilot",
+  "name": "issuepilot",
   "version": "0.1.0",
   "private": true,
   "description": "Chrome MV3 AI Triage Copilot for GitHub repository maintainers",

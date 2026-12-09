@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DrawerApp } from '../src/content/ui/DrawerApp';
 import { ReplyStudioTab } from '../src/content/ui/ReplyStudioTab';
@@ -274,14 +274,16 @@ describe('DrawerApp', () => {
     );
 
     const sentMsg = mockPort.postMessage.mock.calls[0][0] as { requestId: string };
-    for (const listener of portListeners) {
-      listener({
-        type: 'TRIAGE_ERROR',
-        requestId: sentMsg.requestId,
-        code: 'NO_API_KEY',
-        message: 'Missing key',
-      });
-    }
+    act(() => {
+      for (const listener of portListeners) {
+        listener({
+          type: 'TRIAGE_ERROR',
+          requestId: sentMsg.requestId,
+          code: 'NO_API_KEY',
+          message: 'Missing key',
+        });
+      }
+    });
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy();

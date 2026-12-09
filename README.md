@@ -1,95 +1,98 @@
 # IssuePilot — GitHub Issue Triage Copilot
 
-> A Chrome Manifest V3 browser extension designed from a **repository maintainer's perspective** to deliver zero-context-switch, evidence-backed, human-in-the-loop Issue triage directly inside GitHub Issue pages.
+**简体中文** | [English](./README.en.md)
 
-## Why IssuePilot? (Maintainer Perspective)
-
-Triaging issues is rarely about "summarizing a paragraph." The real bottlenecks for maintainers are:
-
-1. **Context switching & duplicate hunting**: Checking whether an issue was already reported, partially fixed in a PR, or discussed months ago.
-2. **Codebase verification**: Tracing error messages or symbols back to concrete source files before replying.
-3. **Information completeness**: Quickly identifying whether reproduction steps, versions, or logs are missing.
-4. **Consistent labeling & tone**: Applying only real repository labels and replying politely across multiple repositories with different triage conventions.
-5. **Trust & safety boundaries**: Maintainers will not accept an extension that auto-posts comments or auto-closes issues on their behalf.
-
-**IssuePilot** addresses these bottlenecks with three core principles:
-
-- **Pure Local, Zero Backend, BYOK**: All credentials (LLM API Key and optional GitHub PAT) stay in `chrome.storage.local` inside the extension's privileged background context.
-- **Human-in-the-Loop Safety**: Never auto-posts comments or closes issues. Reply drafts are inserted into GitHub's native comment box (with append confirmation when existing text is present) for human review. Labels are applied incrementally via `POST /repos/{owner}/{repo}/issues/{number}/labels` only after explicit checkbox confirmation.
-- **Evidence-Backed & Graceful Degradation**: Every similar issue and code pointer is backed by live repository tool calls and scoped to the current repository. When no GitHub PAT is configured (or rate limits hit), the extension degrades cleanly without breaking the main flow.
+> 一款站在**仓库维护者（Maintainer）视角**设计的纯本地 Chrome Manifest V3 浏览器插件：在 GitHub Issue 详情页提供**零跳转、证据驱动、人机安全协同**的 AI 研判与回复副驾。
 
 ---
 
-## Core Features
+## 为什么做 IssuePilot？（仓库维护者视角）
 
-### 1. Native GitHub Page Integration & SPA Support
-- Activates strictly on `https://github.com/{owner}/{repo}/issues/{number}` (never on `/pull/*` or issue list pages).
-- Injects a native-styled **Triage Copilot** button into the issue header action bar (with floating fallback) and toggles a 420px right-hand drawer via click or `Alt+Shift+T`.
-- **Shadow DOM** style isolation with automatic GitHub light/dark theme synchronization (`MutationObserver` + `prefers-color-scheme`).
-- Multi-layer SPA route detection (`turbo:load`, `popstate`, `Navigation` API, and `MutationObserver` URL fallback) to handle both classic Turbo and React/Primer GitHub navigation across Chrome's Isolated World boundary.
+维护者处理 Issue 时的真正痛点并不是“把正文总结一遍”，而是频繁的上下文切换、重复查证和误操作风险：
 
-### 2. Bounded 3-Tool Agentic Triage Engine
-Instead of maintaining heavy offline vector indices, the background Service Worker runs a lightweight tool-use loop (capped at **4 tool rounds** + a forced tool-free final synthesis turn, with parallel same-round tool execution and `AbortController` cancellation):
+1. **查重与历史检索**：这个问题是否已有历史 Issue、讨论或修复 PR？
+2. **源码验证**：报错信息或符号对应哪段源码？是不是已知限制或真实 Bug？
+3. **信息完整度与长讨论消化**：提问者缺少哪些复现条件？几十条评论目前卡在作者、维护者还是社区？
+4. **规范化标签与回复**：如何只推荐仓库真实存在的 Label，并跨多个仓库保持一致的维护规则与礼貌语气？
+5. **人机安全边界**：绝不能让 AI 替维护者自动发评论或自动关单。
 
-| Tool | Purpose | Safeguards |
+**IssuePilot** 围绕以下 3 条核心原则设计：
+
+- **纯本地、零后端、BYOK**：API Key 与可选 GitHub PAT 仅保存在 `chrome.storage.local`，严格隔离在扩展后台与设置页中，直连用户指定的模型接口与 GitHub API。
+- **人机安全协同（Human-in-the-Loop）**：绝不自动发评、绝不自动关单。回复草稿仅一键填入原生评论框（检测到已有草稿时弹窗确认追加）交由人审阅发送；标签仅在勾选确认后通过 `POST /repos/{owner}/{repo}/issues/{number}/labels` 增量添加。
+- **证据驱动与优雅降级**：每个重复单与源码定位都来自实时工具检索，且严格限定在当前仓库范围；无 PAT 或触发限流时自动降级并给出指引，不中断主流程。
+
+---
+
+## 核心功能
+
+### 1. 原生页面嵌入与 GitHub SPA 适配
+- 仅在 `https://github.com/{owner}/{repo}/issues/{number}` 生效（不误触 `/pull/*` 或列表页）。
+- 在 Issue 顶部操作区原生嵌入 **Triage Copilot** 按钮（兼容新版 GitHub React `PageHeader` `PH_Actions` 与旧版 DOM，失败时自动退回悬浮按钮），支持快捷键 `Alt+Shift+T` 开关 420px 右侧抽屉。
+- 基于 **Shadow DOM** 实现样式隔离，并通过 `MutationObserver` + `prefers-color-scheme` 自动同步 GitHub 亮/暗主题。
+- 组合监听 `turbo:load`、`popstate`、`Navigation` API 与 `MutationObserver` URL 变化，跨 Chrome Isolated World 可靠感知 GitHub SPA 路由切换。
+
+### 2. 受控 3 工具 Agentic 研判引擎
+采用轻量化在线 Tool-use 循环（零本地向量索引冷启动），硬上限 **4 轮工具调用** + 第 5 步禁用工具强制综合输出；同轮多个工具调用使用 `Promise.all` 并发执行，支持 `AbortController` 随时取消，命中限流时提前止损直达综合输出：
+
+| 工具 | 作用 | 安全与边界保障 |
 | --- | --- | --- |
-| `search_issues_and_prs` | Find duplicates, related issues, and prior fix PRs | Strictly scoped to `repo:{owner}/{repo}`; strips injected `repo:/org:/user:` qualifiers |
-| `search_code` | Locate symbols, error strings, and relevant modules | Gracefully degrades with a structured hint when no GitHub PAT is set |
-| `read_repo_file` | Read up to 200 lines / 8,000 chars of repository source | Rejects path traversal (`..`, `%2e%2e`, backslashes, null bytes, leading `/`); UTF-8 Base64 decoding |
+| `search_issues_and_prs` | 检索相似 Issue、重复单与历史修复 PR | 强制限定 `repo:{owner}/{repo}`，清洗注入的 `repo:/org:/user:` 限定符 |
+| `search_code` | 搜索报错字符串、符号与关键模块 | 无 PAT 时返回结构化 `degraded` 提示而非报错 |
+| `read_repo_file` | 读取仓库源码片段（最多 200 行 / 8,000 字符） | 防路径穿越（拦截 `..`、`%2e%2e`、`\`、`\0`、前导 `/`），UTF-8 Base64 解码 |
 
-### 3. Three-Tab Maintainer Drawer
-- **Triage Report**:
-  - Verdict card (`category`, `priority` P0–P3, `confidence`, `recommendedAction`, `summary`).
-  - Long-thread TL;DR (`progress`, `consensus`, `blockers`, `waitingOn`) for multi-comment discussions.
-  - Completeness audit (`provided` vs `missing` reproduction/environment info).
-  - Similar Issues / PRs and Code Pointers with clickable, repo-scoped GitHub links.
-  - Label suggestions strictly filtered against real repository labels (zero hallucinated labels, excluding already-applied labels) with one-click incremental apply or PAT-free fallback (copy label names + focus native Labels picker).
-- **Reply Studio**:
-  - Editable Markdown draft with one-click intent switching (`ask_repro`, `mark_duplicate`, `confirm_bug`, `redirect_discussion`, `decline_politely`, `investigate_hint`) and custom one-line rewrite instructions.
-  - Inserts into GitHub's native comment box using the native `HTMLTextAreaElement.prototype.value` setter + `input`/`change` event dispatch (compatible with React controlled textareas).
-- **Agent Trace**:
-  - Real-time execution timeline streamed over `chrome.runtime.Port`, showing every tool call, status (`running` / `success` / `degraded` / `error`), latency, and cumulative token usage.
+### 3. 三标签页抽屉（Report / Reply / Trace）
+- **研判报告（Triage Report）**：
+  - 研判结论卡：`category`、`priority`（P0–P3）、`confidence`、`recommendedAction`、`summary`。
+  - 长讨论摘要（Thread TL;DR）：进展、共识、阻塞点与 `waitingOn` 状态。
+  - 信息完整度审计：对比「已提供」与「缺失」的复现条件。
+  - 相似 Issue/PR 与代码定位假设：链接经过当前仓库域名+路径双层校验。
+  - 标签建议：严格过滤为仓库真实存在且未贴的 Labels（零幻觉标签）；支持一键增量应用，无 PAT 或权限不足时降级为「复制标签名 + 聚焦原生 Labels 选择器」。
+- **回复工坊（Reply Studio）**：
+  - 可编辑 Markdown 草稿，支持 6 种常用意图一键改写（追问复现、标记重复、确认 Bug、转 Discussions、礼貌拒绝、排查建议）及一句话自定义改写。
+  - 通过 `HTMLTextAreaElement.prototype.value` 原生 setter + `input`/`change` 事件写入 GitHub 评论框（兼容 React 受控输入），并保留已有草稿防误覆盖。
+- **检索轨迹（Agent Trace）**：
+  - 通过 `chrome.runtime.Port` 实时流式展示每步工具调用、状态（`running` / `success` / `degraded` / `error`）、耗时与累计 Token 消耗。
 
-### 4. Repo Playbook, Local LRU Cache & Multi-Provider BYOK
-- **Repo Playbook**: Per-repository (`owner/repo`) triage rules and optional auto-analyze toggle.
-- **Caching**: Local LRU cache (up to 100 issues) with freshness checks (`updatedAt`, `commentCount`, `playbookHash`) + 6-hour per-repo label cache.
-- **Providers**: OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, local Ollama, etc.), Anthropic Claude, and Google Gemini, with dynamic `optional_host_permissions` requests for custom endpoints.
-- **Bilingual UI**: Simplified Chinese (`zh-CN`) and English (`en-US`), plus auto/locked reply language.
+### 4. Repo Playbook、本地缓存与多模型 BYOK
+- **Repo Playbook**：按 `owner/repo` 独立配置维护规则与自动分析白名单。
+- **本地缓存**：LRU 缓存上限 100 条（`owner/repo#number`），检测 `updatedAt`、评论数与 `playbookHash` 变化并提示过期；仓库 Labels 按仓库缓存 6 小时。
+- **多模型支持**：OpenAI 兼容协议（OpenAI / DeepSeek / OpenRouter / 本地 Ollama 等，自动兼容 `o1/o3/o4` 推理模型）、Anthropic Claude、Google Gemini，自定义网关按需通过 `optional_host_permissions` 动态申请权限。
+- **双语体验**：支持简体中文与 English 界面切换，以及自动跟随 Issue 语言或锁定回复语言。
 
 ---
 
-## Architecture
+## 系统架构
 
 ```text
-GitHub Issue Page (Content Script, Isolated World)
- ├── DOM Context Extractor (Issue metadata + smart 5+10 comment truncation)
- ├── Shadow DOM UI (HeaderTrigger + DrawerApp: Report / Reply / Trace / Playbook)
- └── Native DOM Bridges (Comment box setter, native Labels picker focus)
+GitHub Issue 页面 (Content Script · Isolated World)
+ ├── DOM 上下文采集（Issue 元数据 + 评论前 5 后 10 智能截断）
+ ├── Shadow DOM UI（HeaderTrigger + DrawerApp：Report / Reply / Trace / Playbook）
+ └── 原生 DOM 桥接（受控评论框写入、原生 Labels 面板聚焦）
         │
-        │  chrome.runtime.Port (streaming status & trace)
-        │  chrome.runtime.sendMessage (minimal-privilege config & actions)
+        │  chrome.runtime.Port（流式状态与 Agent Trace 推送）
+        │  chrome.runtime.sendMessage（最小权限配置读取、贴标签、打开设置页）
         ▼
 Background Service Worker (MV3)
- ├── Agent Engine (<=4 tool rounds, parallel tool calls, AbortController)
- ├── LLM Adapters (OpenAI-compatible / Anthropic / Gemini + resilient JSON extractor)
- ├── GitHub Client (host-locked to api.github.com, PAT redaction, rate-limit tracking)
- └── Storage Layer (chrome.storage.local: settings, Repo Playbooks, LRU cache, label TTL cache)
+ ├── Agent 引擎（<=4 轮工具调用、同轮并发、限流提前收敛、AbortController）
+ ├── LLM 适配层（OpenAI 兼容 / Anthropic / Gemini + 括号配对 JSON 提取）
+ ├── GitHub 客户端（锁死 api.github.com、PAT 脱敏、RateLimit 解析）
+ └── 本地存储层（chrome.storage.local：设置、Playbook、LRU 缓存、标签 TTL 缓存）
 ```
 
-### Security & Privacy Design
-- **Privilege Separation**: Content scripts only receive `uiLocale` and `playbooks` via `GET_CONTENT_CONFIG`; `GET_SETTINGS` / `SAVE_SETTINGS` / connection tests are restricted to extension pages (`options.html` / `popup.html`), and `SAVE_PLAYBOOK` never returns API keys or PATs to the page.
-- **Prompt Injection Hardening**: Untrusted issue titles, bodies, and comments are wrapped in `<untrusted_issue_content>` delimiters with explicit system-level anti-injection constraints. Output links are validated against `https://github.com/{owner}/{repo}/...` both during normalization and at UI render time.
-- **Minimal Permissions**: Only `storage` in `permissions`; custom LLM endpoints request host access on demand via `optional_host_permissions`.
+### 安全与隐私设计
+- **权限最小化与上下文隔离**：`permissions` 仅声明 `storage`；Content Script 仅通过 `GET_CONTENT_CONFIG` 获取界面语言与 Playbook，`SAVE_PLAYBOOK` 不回传任何密钥；`GET_SETTINGS` / `SAVE_SETTINGS` / 连接测试严格校验调用方仅限扩展自身页面；抽屉打开设置页通过 `OPEN_OPTIONS` 交由 Background Service Worker 执行，避免 MV3 `ERR_BLOCKED_BY_CLIENT`。
+- **Prompt Injection 防护**：Issue 标题、正文、评论使用 `<untrusted_issue_content>` 定界符包裹并附带系统级防注入约束；所有外部链接在报告归一化与 UI 渲染两层强制校验必须指向 `https://github.com/{owner}/{repo}/...`。
 
 ---
 
-## Quick Start
+## 快速开始
 
-### Prerequisites
-- Node.js 20+ and npm
-- Google Chrome / Chromium (MV3)
+### 环境要求
+- Node.js 20+ 与 npm
+- Google Chrome / Chromium（支持 Manifest V3）
 
-### Install, Test & Build
+### 安装、校验与构建
 ```bash
 npm install
 npm run typecheck
@@ -97,37 +100,31 @@ npm test
 npm run build
 ```
 
-### Load in Chrome
-1. Open `chrome://extensions/` and enable **Developer mode**.
-2. Click **Load unpacked** and select the generated `dist/` directory.
-3. Click the **IssuePilot** extension icon → **Open Settings** to configure your LLM provider (or local Ollama endpoint) and optional GitHub Fine-grained PAT (`Issues: Read and write`, `Contents: Read`).
-4. Navigate to any GitHub Issue page (e.g. `https://github.com/{owner}/{repo}/issues/{number}`) and click **Triage Copilot** (or press `Alt+Shift+T`).
+### 在 Chrome 中加载
+1. 打开 `chrome://extensions/` 并开启右上角 **开发者模式（Developer mode）**。
+2. 点击 **加载已解压的扩展程序（Load unpacked）**，选择构建生成的 `dist/` 目录。
+3. 点击工具栏的 **IssuePilot** 图标 → **打开设置**，配置 LLM 接口（或本地 Ollama）以及可选的 GitHub Fine-grained PAT（最小权限：`Contents: Read-only`、`Issues: Read and write`）。
+4. 打开任意 GitHub Issue 详情页（`https://github.com/{owner}/{repo}/issues/{number}`），点击顶部 **Triage Copilot** 按钮或按 `Alt+Shift+T` 即可开始分析。
 
 ---
 
-## Project Structure
+## 目录结构
 
 ```text
-├── public/                 # MV3 manifest.json & generated extension icons
-├── scripts/                # Multi-entry Vite MV3 build & PNG icon generator
+├── .github/workflows/      # GitHub Actions CI（typecheck / test / build）
+├── public/                 # MV3 manifest.json 与扩展图标
+├── scripts/                # Vite MV3 多入口构建脚本与图标生成脚本
 ├── src/
-│   ├── shared/             # Frozen types, message contracts, constants, i18n, hash
-│   ├── storage/            # Settings, Repo Playbooks, LRU cache, label TTL cache
-│   ├── github/             # GitHub API client, 3 agent tools, label actions
-│   ├── llm/                # OpenAI/Anthropic/Gemini providers & JSON normalizer
-│   ├── agent/              # Bounded triage loop, prompts, reply rewriter
-│   ├── background/         # MV3 Service Worker, Port stream & message router
-│   ├── content/            # GitHub DOM integration, Shadow DOM mount & Drawer UI
-│   ├── options/            # Extension settings & Playbook management page
-│   └── popup/              # Toolbar quick-status popup
-├── tests/                  # Vitest + jsdom + React Testing Library test suite
-└── PRD.md                  # Product Requirements Document
+│   ├── shared/             # 共享类型、消息协议、常量、i18n、hash
+│   ├── storage/            # 设置持久化、Repo Playbook、LRU 缓存与标签缓存
+│   ├── github/             # GitHub API 客户端、3 个 Agent 工具与标签操作
+│   ├── llm/                # OpenAI / Anthropic / Gemini 适配器与 JSON 归一化
+│   ├── agent/              # 受控 Agent 循环、Prompt 构建与回复改写器
+│   ├── background/         # MV3 Service Worker、Port 长连接与消息路由
+│   ├── content/            # GitHub DOM 适配、Shadow DOM 挂载与抽屉 UI
+│   ├── options/            # 扩展设置页与 Playbook 管理
+│   └── popup/              # 工具栏状态弹窗
+├── tests/                  # Vitest + jsdom + React Testing Library 单元测试
+├── PRD.md                  # 产品需求文档
+└── LICENSE                 # MIT 许可证
 ```
-
----
-
-## Future Roadmap
-- **Issue List Batch Pre-Triage**: Surface lightweight priority/duplicate badges directly on `/issues` list views.
-- **Assignee Routing**: Inspect `CODEOWNERS` and recent file commit history to suggest reviewers/assignees.
-- **Auto-Playbook Bootstrap**: Parse `.github/ISSUE_TEMPLATE/*` and `CONTRIBUTING.md` to pre-populate repository triage rules.
-- **Offline Evaluation Harness**: Benchmark label F1, duplicate Recall@K, and code-pointer accuracy on historical closed issues.
