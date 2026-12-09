@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, PROVIDER_PRESETS } from '../shared/constants';
 import { t } from '../shared/i18n';
 import type { RuntimeResponse } from '../shared/messages';
@@ -37,6 +37,26 @@ export const OptionsApp: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<TestBanner | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showSaveToast = (banner: TestBanner) => {
+    setSaveMessage(banner);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSaveMessage(null);
+      toastTimerRef.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const [llmTesting, setLlmTesting] = useState(false);
   const [llmStatus, setLlmStatus] = useState<TestBanner | null>(null);
@@ -114,7 +134,7 @@ export const OptionsApp: React.FC = () => {
     try {
       const permError = await checkHostPermission();
       if (permError) {
-        setSaveMessage({ ok: false, message: permError });
+        showSaveToast({ ok: false, message: permError });
         return;
       }
 
@@ -123,15 +143,15 @@ export const OptionsApp: React.FC = () => {
         settings,
       })) as RuntimeResponse | undefined;
       if (res && res.ok) {
-        setSaveMessage({ ok: true, message: t(locale, 'options.saved') });
+        showSaveToast({ ok: true, message: t(locale, 'options.saved') });
       } else {
-        setSaveMessage({
+        showSaveToast({
           ok: false,
           message: res && !res.ok ? res.error : 'Failed to save settings.',
         });
       }
     } catch (err) {
-      setSaveMessage({
+      showSaveToast({
         ok: false,
         message: err instanceof Error ? err.message : 'Failed to save settings.',
       });
@@ -297,14 +317,27 @@ export const OptionsApp: React.FC = () => {
           <h1>{t(locale, 'options.title')}</h1>
           <div className="opt-subtitle">{t(locale, 'app.subtitle')}</div>
         </div>
-        <button type="submit" className="opt-btn opt-btn--primary" disabled={saving}>
-          {t(locale, 'options.save')}
-        </button>
       </header>
 
       {saveMessage && (
-        <div className={`opt-status ${saveMessage.ok ? 'opt-status--ok' : 'opt-status--err'}`}>
-          {saveMessage.message}
+        <div
+          className={`opt-toast ${saveMessage.ok ? 'opt-toast--ok' : 'opt-toast--err'}`}
+          role={saveMessage.ok ? 'status' : 'alert'}
+          aria-live="polite"
+          data-testid="save-toast"
+        >
+          <span className="opt-toast-icon" aria-hidden="true">
+            {saveMessage.ok ? '✓' : '!'}
+          </span>
+          <span>{saveMessage.message}</span>
+          <button
+            type="button"
+            className="opt-toast-close"
+            onClick={() => setSaveMessage(null)}
+            aria-label="Close"
+          >
+            ✕
+          </button>
         </div>
       )}
 

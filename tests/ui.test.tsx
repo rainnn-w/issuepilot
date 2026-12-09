@@ -471,12 +471,55 @@ describe('OptionsApp', () => {
     render(<OptionsApp />);
 
     const saveBtns = await screen.findAllByRole('button', { name: 'Save Settings' });
+    expect(saveBtns).toHaveLength(1);
     fireEvent.click(saveBtns[0]);
 
     expect(
       await screen.findByText('Host permission was not granted for this custom API Base URL.'),
     ).toBeTruthy();
+    expect(screen.getByTestId('save-toast')).toBeTruthy();
     expect(sendSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SAVE_SETTINGS' }));
+
+    Object.defineProperty(chrome, 'permissions', {
+      configurable: true,
+      value: originalPermissions,
+    });
+  });
+
+  it('shows toast reminder when settings are saved successfully', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation(async (msg: unknown) => {
+      const req = msg as { type: string };
+      if (req.type === 'GET_SETTINGS') {
+        return {
+          ok: true,
+          settings: { ...DEFAULT_SETTINGS, uiLocale: 'en-US' },
+        };
+      }
+      if (req.type === 'GET_CACHE_STATUS') {
+        return { ok: true, cacheCount: 0 };
+      }
+      if (req.type === 'SAVE_SETTINGS') {
+        return { ok: true, settings: DEFAULT_SETTINGS };
+      }
+      return { ok: true };
+    });
+
+    const originalPermissions = chrome.permissions;
+    Object.defineProperty(chrome, 'permissions', {
+      configurable: true,
+      value: {
+        contains: vi.fn().mockResolvedValue(true),
+        request: vi.fn().mockResolvedValue(true),
+      },
+    });
+
+    render(<OptionsApp />);
+
+    const saveBtn = await screen.findByRole('button', { name: 'Save Settings' });
+    fireEvent.click(saveBtn);
+
+    const toast = await screen.findByTestId('save-toast');
+    expect(toast.textContent).toContain('Settings saved');
 
     Object.defineProperty(chrome, 'permissions', {
       configurable: true,
